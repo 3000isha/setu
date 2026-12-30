@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import pipeline, weights as weightlib, ai
@@ -134,6 +135,229 @@ def bulk_approve(body: Bulk, s: Session = Depends(get_session), user: User = Dep
         done += 1
     return {"approved": done, "skipped": skipped}
 
+# ---------- new donor queue ----------
+
+class NewDonorRequest(BaseModel):
+    name: str
+    email: str = ""
+    phone: str = ""
+    city: str = ""
+
+
+class LinkDonorRequest(BaseModel):
+    donor_id: str
+
+
+@router.get("/new-donors", tags=["new donors"])
+def list_new_donors(
+    status: str = "unmatched",
+    limit: int = Query(100, le=200),
+    offset: int = 0,
+    s: Session = Depends(get_session),
+    user: User = Depends(current_user)
+):
+    if status not in ("unmatched", "set_aside"):
+        raise HTTPException(400, "Status must be unmatched or set_aside.")
+
+    active_suggestions = (
+        select(MatchSuggestion.txn_id)
+        .where(MatchSuggestion.status.in_(["suggested", "unresolved"]))
+    )
+
+    q = select(Transaction).where(
+        Transaction.donor_id.is_(None),
+        Transaction.match_status == status,
+        Transaction.id.not_in(active_suggestions)
+    )
+
+    total = s.scalar(select(func.count()).select_from(q.subquery())) or 0
+
+    rows = s.scalars(
+        q.order_by(Transaction.date.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": t.id,
+                "date": t.date,
+                "amount": t.amount,
+                "channel": t.channel,
+                "payer_name": t.payer_name,
+                "payer_email": t.payer_email,
+                "payer_phone": t.payer_phone,
+                "reference": t.reference,
+                "campaign": t.campaign,
+                "status": t.match_status
+            }
+            for t in rows
+        ]
+    }
+
+
+@router.post("/transactions/{txn_id}/add-donor", tags=["new donors"])
+def add_new_donor(
+    txn_id: str,
+    body: NewDonorRequest,
+    s: Session = Depends(get_session),
+    user: User = Depends(current_user)
+):
+    txn = s.get(Transaction, txn_id)
+
+    if not txn:
+        raise HTTPException(404, "Transaction not found.")
+
+    if txn.donor_id or txn.match_status == "matched":
+        raise HTTPException(409, "This transaction is already linked to a donor.")
+
+    name = body.name.strip()
+    email = body.email.strip()
+    phone = body.phone.strip()
+
+    if not name:
+        raise HTTPException(400, "Donor name is required.")
+
+    # Prevent accidental duplicate donor profiles.
+    duplicate_conditions = []
+
+    if email:
+        duplicate_conditions.append(Donor.email.ilike(email))
+
+    if phone:
+        duplicate_conditions.append(Donor.phone == phone)
+
+    if duplicate_conditions:
+        duplicate = s.scalar(
+            select(Donor).where(or_(*duplicate_conditions))
+        )
+
+        if duplicate:
+            raise HTTPException(
+                409,
+                f"Possible existing donor found: {duplicate.id} - {duplicate.name}. Use Match Existing Donor instead."
+            )
+
+    # Continue the D00001-style numeric ID sequence.
+    existing_ids = s.scalars(select(Donor.id)).all()
+    highest = 0
+
+    for donor_id in existing_ids:
+        if donor_id.startswith("D") and donor_id[1:].isdigit():
+            highest = max(highest, int(donor_id[1:]))
+
+    new_id = f"D{highest + 1:05d}"
+
+    while s.get(Donor, new_id):
+        highest += 1
+        new_id = f"D{highest + 1:05d}"
+
+    donor = Donor(
+        id=new_id,
+        name=name,
+        email=email,
+        phone=phone,
+        city=body.city.strip()
+    )
+
+    s.add(donor)
+    s.flush()
+
+    txn.donor_id = new_id
+    txn.match_status = "matched"
+    txn.ack_status = "pending"
+
+    pipeline.audit(
+        s,
+        user.username,
+        "add_new_donor",
+        "transaction",
+        txn.id,
+        donor_id=new_id
+    )
+
+    s.commit()
+
+    return {
+        "ok": True,
+        "donor_id": new_id,
+        "donor_name": name,
+        "transaction_id": txn.id
+    }
+
+
+@router.post("/transactions/{txn_id}/link-donor", tags=["new donors"])
+def link_existing_donor(
+    txn_id: str,
+    body: LinkDonorRequest,
+    s: Session = Depends(get_session),
+    user: User = Depends(current_user)
+):
+    txn = s.get(Transaction, txn_id)
+
+    if not txn:
+        raise HTTPException(404, "Transaction not found.")
+
+    if txn.donor_id or txn.match_status == "matched":
+        raise HTTPException(409, "This transaction is already linked.")
+
+    donor = s.get(Donor, body.donor_id)
+
+    if not donor:
+        raise HTTPException(404, "Donor not found.")
+
+    txn.donor_id = donor.id
+    txn.match_status = "matched"
+    txn.ack_status = "pending"
+
+    pipeline.audit(
+        s,
+        user.username,
+        "link_existing_donor",
+        "transaction",
+        txn.id,
+        donor_id=donor.id
+    )
+
+    s.commit()
+
+    return {
+        "ok": True,
+        "donor_id": donor.id,
+        "donor_name": donor.name,
+        "transaction_id": txn.id
+    }
+
+
+@router.post("/transactions/{txn_id}/set-aside", tags=["new donors"])
+def set_aside_transaction(
+    txn_id: str,
+    s: Session = Depends(get_session),
+    user: User = Depends(current_user)
+):
+    txn = s.get(Transaction, txn_id)
+
+    if not txn:
+        raise HTTPException(404, "Transaction not found.")
+
+    if txn.donor_id or txn.match_status == "matched":
+        raise HTTPException(409, "This transaction is already linked.")
+
+    txn.match_status = "set_aside"
+
+    pipeline.audit(
+        s,
+        user.username,
+        "set_aside_transaction",
+        "transaction",
+        txn.id
+    )
+
+    s.commit()
+
+    return {"ok": True, "transaction_id": txn.id, "status": "set_aside"}
 
 # ---------- donors ----------
 @router.get("/donors", tags=["donors"])
@@ -169,24 +393,144 @@ def donor_profile(did: str, s: Session = Depends(get_session), user: User = Depe
                                  "payer_name": t.payer_name, "score": sg.score} for sg, t in pending]}
 
 
+
 # ---------- dashboard ----------
 @router.get("/stats", tags=["dashboard"])
 def stats(s: Session = Depends(get_session), user: User = Depends(current_user)):
     cnt = lambda stmt: s.scalar(stmt) or 0
-    by_band = dict(s.execute(select(MatchSuggestion.band, func.count()).where(MatchSuggestion.status == "suggested")
-                             .group_by(MatchSuggestion.band)).all())
-    decided = dict(s.execute(select(MatchSuggestion.status, func.count()).where(MatchSuggestion.status != "suggested")
-                             .group_by(MatchSuggestion.status)).all())
-    campaigns = s.execute(select(Transaction.campaign, func.count(), func.sum(Transaction.amount))
-                          .where(Transaction.match_status == "matched").group_by(Transaction.campaign)
-                          .order_by(func.sum(Transaction.amount).desc())).all()
-    return {"donors": cnt(select(func.count()).select_from(Donor)),
-            "transactions": cnt(select(func.count()).select_from(Transaction)),
-            "matched": cnt(select(func.count()).select_from(Transaction).where(Transaction.match_status == "matched")),
-            "awaiting_review": by_band, "decisions": decided,
-            "acknowledgements_pending": cnt(select(func.count()).select_from(Transaction).where(Transaction.ack_status == "pending")),
-            "matched_amount": cnt(select(func.sum(Transaction.amount)).where(Transaction.match_status == "matched")),
-            "campaigns": [{"campaign": c or "Unassigned", "gifts": n, "amount": a or 0} for c, n, a in campaigns]}
+
+    # Existing matching statistics
+    by_band = dict(
+        s.execute(
+            select(MatchSuggestion.band, func.count())
+            .where(MatchSuggestion.status == "suggested")
+            .group_by(MatchSuggestion.band)
+        ).all()
+    )
+
+    decided = dict(
+        s.execute(
+            select(MatchSuggestion.status, func.count())
+            .where(MatchSuggestion.status != "suggested")
+            .group_by(MatchSuggestion.status)
+        ).all()
+    )
+
+    # Existing campaign totals
+    campaigns = s.execute(
+        select(
+            Transaction.campaign,
+            func.count(),
+            func.sum(Transaction.amount)
+        )
+        .where(Transaction.match_status == "matched")
+        .group_by(Transaction.campaign)
+        .order_by(func.sum(Transaction.amount).desc())
+    ).all()
+
+    # Donation trends grouped by date
+    donation_trends = s.execute(
+        select(
+            Transaction.date,
+            func.count(),
+            func.sum(Transaction.amount)
+        )
+        .group_by(Transaction.date)
+        .order_by(Transaction.date)
+    ).all()
+
+    # Payment channel breakdown
+    payment_channels = s.execute(
+        select(
+            Transaction.channel,
+            func.count(),
+            func.sum(Transaction.amount)
+        )
+        .group_by(Transaction.channel)
+        .order_by(func.sum(Transaction.amount).desc())
+    ).all()
+
+    # Donor registrations grouped by month
+    donor_growth = s.execute(
+        select(
+            func.strftime("%Y-%m", Donor.created_at),
+            func.count()
+        )
+        .group_by(func.strftime("%Y-%m", Donor.created_at))
+        .order_by(func.strftime("%Y-%m", Donor.created_at))
+    ).all()
+
+    # Latest recorded audit activity
+    recent_activity = s.execute(
+        select(AuditLog)
+        .order_by(AuditLog.ts.desc())
+        .limit(10)
+    ).scalars().all()
+
+    # Core totals
+    donors = cnt(select(func.count()).select_from(Donor))
+    transactions = cnt(select(func.count()).select_from(Transaction))
+    matched = cnt(
+        select(func.count())
+        .select_from(Transaction)
+        .where(Transaction.match_status == "matched")
+    )
+    matched_amount = cnt(
+        select(func.sum(Transaction.amount))
+        .where(Transaction.match_status == "matched")
+    )
+    total_amount = cnt(select(func.sum(Transaction.amount)).select_from(Transaction))
+
+    return {
+        # Existing fields — preserved
+        "donors": donors,
+        "transactions": transactions,
+        "matched": matched,
+        "awaiting_review": by_band,
+        "decisions": decided,
+        "acknowledgements_pending": cnt(
+            select(func.count())
+            .select_from(Transaction)
+            .where(Transaction.ack_status == "pending")
+        ),
+        "matched_amount": matched_amount,
+        "campaigns": [
+            {"campaign": c or "Unassigned", "gifts": n, "amount": a or 0}
+            for c, n, a in campaigns
+        ],
+
+        # New overview analytics
+        "total_amount": total_amount,
+        "average_amount": total_amount / transactions if transactions else 0,
+        "unmatched": transactions - matched,
+
+        "donation_trends": [
+            {"date": d, "gifts": n, "amount": a or 0}
+            for d, n, a in donation_trends
+        ],
+
+        "payment_channels": [
+            {"channel": c or "Other", "gifts": n, "amount": a or 0}
+            for c, n, a in payment_channels
+        ],
+
+        "donor_growth": [
+            {"month": month or "Unknown", "donors": count}
+            for month, count in donor_growth
+        ],
+
+        "recent_activity": [
+            {
+                "id": item.id,
+                "timestamp": item.ts.isoformat() if item.ts else None,
+                "actor": item.actor,
+                "action": item.action,
+                "entity": item.entity,
+                "entity_id": item.entity_id
+            }
+            for item in recent_activity
+        ]
+    }
 
 
 # ---------- razorpay (webhook + replay share one code path) ----------

@@ -167,3 +167,44 @@ class EmailDraft(Base):
 
     last_error: Mapped[str] = mapped_column(Text, default="")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+# ---------------- NGO COMMUNICATION EMAILS ----------------
+
+class CommunicationEmailDraft(Base):
+    __tablename__ = "communication_email_drafts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    recipient: Mapped[str] = mapped_column(String(200))
+    subject: Mapped[str] = mapped_column(String(250))
+    purpose: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[str] = mapped_column(Text)
+
+    # draft -> approved -> sending -> sent
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+
+    created_by: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+    # ---------------- NGO COMMUNICATION EMAILS ----------------
+    
+
+   # ---------------- CAMPAIGNS ----------------
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    start_date: Mapped[str] = mapped_column(String(10), default="")
+    end_date: Mapped[str] = mapped_column(String(10), default="")
+    goal_amount: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(12), default="active")

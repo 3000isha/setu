@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from . import ai, pipeline
 from .auth import current_user, require_admin
 from .db import get_session
-from .models import AppSetting, Donor, EmailDraft, Transaction
+from .models import (
+    AppSetting,
+    Donor,
+    EmailDraft,
+    Transaction,
+    CommunicationEmailDraft,
+)
 
 router = APIRouter(prefix="/emails", tags=["Email Drafts"])
 
@@ -407,4 +413,318 @@ def send_email(
         raise HTTPException(
             502,
             "Email sending failed. Check the saved error before attempting another send.",
+        )
+
+
+# ============================================================
+# NGO COMMUNICATION EMAILS
+# Separate from donor thank-you emails
+# ============================================================
+
+class GenerateCommunicationRequest(BaseModel):
+    recipient: str = Field(min_length=3, max_length=200)
+    subject: str = Field(min_length=1, max_length=250)
+    purpose: str = Field(min_length=3, max_length=3000)
+
+
+class EditCommunicationRequest(BaseModel):
+    recipient: str = Field(min_length=3, max_length=200)
+    subject: str = Field(min_length=1, max_length=250)
+    purpose: str = Field(min_length=1, max_length=3000)
+    body: str = Field(min_length=1, max_length=10000)
+
+
+def communication_dict(draft):
+    return {
+        "id": draft.id,
+        "recipient": draft.recipient,
+        "subject": draft.subject,
+        "purpose": draft.purpose,
+        "body": draft.body,
+        "status": draft.status,
+        "created_by": draft.created_by,
+        "approved_by": draft.approved_by,
+        "created_at": draft.created_at,
+        "approved_at": draft.approved_at,
+        "sent_at": draft.sent_at,
+        "last_error": draft.last_error,
+        "attempts": draft.attempts,
+    }
+
+
+# 1. Generate a new NGO communication email.
+@router.post("/communications/generate")
+def generate_communication_email(
+    request: GenerateCommunicationRequest,
+    s: Session = Depends(get_session),
+    user=Depends(current_user),
+):
+    recipient = request.recipient.strip()
+    subject = request.subject.strip()
+    purpose = request.purpose.strip()
+
+    if not valid_email(recipient):
+        raise HTTPException(400, "Enter a valid recipient email address.")
+
+    fallback = (
+        f"Dear Recipient,\n\n"
+        f"We are writing to you regarding {subject}.\n\n"
+        f"{purpose}\n\n"
+        "Please feel free to contact our team if you need any further "
+        "information.\n\n"
+        "Regards,\nDaanSetu Team"
+    )
+
+    prompt = (
+        "Write a professional, clear and polite email on behalf of an NGO. "
+        "The email must be suitable for formal communication. "
+        "Use the subject and purpose below as context. "
+        "Do not invent dates, statistics, promises, events, payment details, "
+        "or facts that were not supplied. Do not include an email subject "
+        "inside the body. Return only the email body.\n\n"
+        f"SUBJECT:\n{subject}\n\n"
+        f"PURPOSE AND INSTRUCTIONS:\n{purpose}\n\n"
+        "Write the email body now."
+    )
+
+    setting = s.get(AppSetting, "local_ai_enabled")
+    ai_enabled = not setting or setting.value.lower() == "true"
+
+    body, provider = (
+        ai.generate(prompt, fallback)
+        if ai_enabled
+        else (fallback, "template")
+    )
+
+    draft = CommunicationEmailDraft(
+        recipient=recipient,
+        subject=subject,
+        purpose=purpose,
+        body=body,
+        status="draft",
+        created_by=user.username,
+    )
+
+    s.add(draft)
+    s.flush()
+
+    pipeline.audit(
+        s,
+        user.username,
+        "communication_email_created",
+        "communication_email",
+        str(draft.id),
+        provider=provider,
+    )
+
+    s.commit()
+    s.refresh(draft)
+
+    result = communication_dict(draft)
+    result["provider"] = provider
+    return result
+
+
+# 2. List communication drafts for Admin and Staff.
+@router.get("/communications")
+def list_communication_emails(
+    s: Session = Depends(get_session),
+    user=Depends(current_user),
+):
+    drafts = (
+        s.query(CommunicationEmailDraft)
+        .order_by(CommunicationEmailDraft.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return [communication_dict(draft) for draft in drafts]
+
+
+# 3. Edit a communication draft.
+@router.put("/communications/{draft_id}")
+def edit_communication_email(
+    draft_id: int,
+    request: EditCommunicationRequest,
+    s: Session = Depends(get_session),
+    user=Depends(current_user),
+):
+    draft = s.get(CommunicationEmailDraft, draft_id)
+
+    if not draft:
+        raise HTTPException(404, "Communication email draft not found.")
+
+    if draft.status != "draft":
+        raise HTTPException(409, "Only draft emails can be edited.")
+
+    if user.role != "admin" and draft.created_by != user.username:
+        raise HTTPException(403, "You can edit only your own drafts.")
+
+    if not valid_email(request.recipient):
+        raise HTTPException(400, "Invalid recipient email address.")
+
+    draft.recipient = request.recipient.strip()
+    draft.subject = request.subject.strip()
+    draft.purpose = request.purpose.strip()
+    draft.body = request.body.strip()
+
+    pipeline.audit(
+        s,
+        user.username,
+        "communication_email_edited",
+        "communication_email",
+        str(draft.id),
+    )
+
+    s.commit()
+    s.refresh(draft)
+    return communication_dict(draft)
+
+
+# 4. Admin recovers a failed email. Recovery does not send it.
+@router.post("/communications/{draft_id}/recover")
+def recover_communication_email(
+    draft_id: int,
+    s: Session = Depends(get_session),
+    user=Depends(require_admin),
+):
+    draft = s.get(CommunicationEmailDraft, draft_id)
+
+    if not draft:
+        raise HTTPException(404, "Communication email draft not found.")
+
+    if draft.status != "failed":
+        raise HTTPException(409, "Only failed emails can be recovered.")
+
+    draft.status = "draft"
+    draft.last_error = ""
+    draft.approved_by = None
+    draft.approved_at = None
+    draft.sent_at = None
+
+    pipeline.audit(
+        s,
+        user.username,
+        "communication_email_recovered",
+        "communication_email",
+        str(draft.id),
+    )
+
+    s.commit()
+    s.refresh(draft)
+    return communication_dict(draft)
+
+
+# 5. Only Admin can approve.
+@router.post("/communications/{draft_id}/approve")
+def approve_communication_email(
+    draft_id: int,
+    s: Session = Depends(get_session),
+    user=Depends(require_admin),
+):
+    draft = s.get(CommunicationEmailDraft, draft_id)
+
+    if not draft:
+        raise HTTPException(404, "Communication email draft not found.")
+
+    if draft.status != "draft":
+        raise HTTPException(409, "Only draft emails can be approved.")
+
+    if not valid_email(draft.recipient):
+        raise HTTPException(400, "Invalid recipient email address.")
+
+    draft.status = "approved"
+    draft.approved_by = user.username
+    draft.approved_at = now()
+
+    pipeline.audit(
+        s,
+        user.username,
+        "communication_email_approved",
+        "communication_email",
+        str(draft.id),
+    )
+
+    s.commit()
+    s.refresh(draft)
+    return communication_dict(draft)
+
+
+# 6. Only Admin can send an approved email.
+@router.post("/communications/{draft_id}/send")
+def send_communication_email(
+    draft_id: int,
+    s: Session = Depends(get_session),
+    user=Depends(require_admin),
+):
+    result = s.execute(
+        update(CommunicationEmailDraft)
+        .where(
+            CommunicationEmailDraft.id == draft_id,
+            CommunicationEmailDraft.status == "approved",
+        )
+        .values(
+            status="sending",
+            attempts=CommunicationEmailDraft.attempts + 1,
+            last_error="",
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+    s.commit()
+
+    if result.rowcount != 1:
+        raise HTTPException(
+            409,
+            "Email is not approved, is already sending, or has already been sent.",
+        )
+
+    s.expire_all()
+    draft = s.get(CommunicationEmailDraft, draft_id)
+
+    if not draft:
+        raise HTTPException(404, "Communication email draft not found.")
+
+    try:
+        send_gmail(draft.recipient, draft.subject, draft.body)
+
+        draft.status = "sent"
+        draft.sent_at = now()
+        draft.last_error = ""
+
+        pipeline.audit(
+            s,
+            user.username,
+            "communication_email_sent",
+            "communication_email",
+            str(draft.id),
+            recipient=draft.recipient,
+        )
+
+        s.commit()
+        s.refresh(draft)
+        return communication_dict(draft)
+
+    except Exception as exc:
+        s.rollback()
+
+        failed = s.get(CommunicationEmailDraft, draft_id)
+
+        if failed:
+            failed.status = "failed"
+            failed.last_error = str(exc)[:2000]
+
+            pipeline.audit(
+                s,
+                user.username,
+                "communication_email_send_failed",
+                "communication_email",
+                str(failed.id),
+                error=str(exc)[:500],
+            )
+
+            s.commit()
+
+        raise HTTPException(
+            502,
+            "Email sending failed. Check the saved error before retrying.",
         )

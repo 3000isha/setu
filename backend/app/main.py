@@ -18,6 +18,7 @@ from .auth import router as auth_router
 from .db import init_db
 from .routes import router as main_router
 from .email_routes import router as email_router
+from .reports_routes import router as reports_router
 
 
 @asynccontextmanager
@@ -57,7 +58,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(main_router)
 app.include_router(email_router)
-
+app.include_router(reports_router)
 
 @app.get("/health")
 def health():
