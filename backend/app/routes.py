@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -394,6 +394,7 @@ def donor_profile(did: str, s: Session = Depends(get_session), user: User = Depe
 
 
 
+
 # ---------- dashboard ----------
 @router.get("/stats", tags=["dashboard"])
 def stats(s: Session = Depends(get_session), user: User = Depends(current_user)):
@@ -451,14 +452,28 @@ def stats(s: Session = Depends(get_session), user: User = Depends(current_user))
     ).all()
 
     # Donor registrations grouped by month
-    donor_growth = s.execute(
+    # Compatible with SQLite and PostgreSQL
+    growth_rows = s.execute(
         select(
-            func.strftime("%Y-%m", Donor.created_at),
-            func.count()
+            extract("year", Donor.created_at).label("year"),
+            extract("month", Donor.created_at).label("month"),
+            func.count().label("donors")
         )
-        .group_by(func.strftime("%Y-%m", Donor.created_at))
-        .order_by(func.strftime("%Y-%m", Donor.created_at))
+        .where(Donor.created_at.is_not(None))
+        .group_by(
+            extract("year", Donor.created_at),
+            extract("month", Donor.created_at)
+        )
+        .order_by(
+            extract("year", Donor.created_at),
+            extract("month", Donor.created_at)
+        )
     ).all()
+
+    donor_growth = [
+        (f"{int(year):04d}-{int(month):02d}", count)
+        for year, month, count in growth_rows
+    ]
 
     # Latest recorded audit activity
     recent_activity = s.execute(
@@ -468,18 +483,29 @@ def stats(s: Session = Depends(get_session), user: User = Depends(current_user))
     ).scalars().all()
 
     # Core totals
-    donors = cnt(select(func.count()).select_from(Donor))
-    transactions = cnt(select(func.count()).select_from(Transaction))
+    donors = cnt(
+        select(func.count()).select_from(Donor)
+    )
+
+    transactions = cnt(
+        select(func.count()).select_from(Transaction)
+    )
+
     matched = cnt(
         select(func.count())
         .select_from(Transaction)
         .where(Transaction.match_status == "matched")
     )
+
     matched_amount = cnt(
         select(func.sum(Transaction.amount))
         .where(Transaction.match_status == "matched")
     )
-    total_amount = cnt(select(func.sum(Transaction.amount)).select_from(Transaction))
+
+    total_amount = cnt(
+        select(func.sum(Transaction.amount))
+        .select_from(Transaction)
+    )
 
     return {
         # Existing fields — preserved
@@ -488,34 +514,56 @@ def stats(s: Session = Depends(get_session), user: User = Depends(current_user))
         "matched": matched,
         "awaiting_review": by_band,
         "decisions": decided,
+
         "acknowledgements_pending": cnt(
             select(func.count())
             .select_from(Transaction)
             .where(Transaction.ack_status == "pending")
         ),
+
         "matched_amount": matched_amount,
+
         "campaigns": [
-            {"campaign": c or "Unassigned", "gifts": n, "amount": a or 0}
+            {
+                "campaign": c or "Unassigned",
+                "gifts": n,
+                "amount": a or 0
+            }
             for c, n, a in campaigns
         ],
 
         # New overview analytics
         "total_amount": total_amount,
-        "average_amount": total_amount / transactions if transactions else 0,
+
+        "average_amount": (
+            total_amount / transactions if transactions else 0
+        ),
+
         "unmatched": transactions - matched,
 
         "donation_trends": [
-            {"date": d, "gifts": n, "amount": a or 0}
+            {
+                "date": d,
+                "gifts": n,
+                "amount": a or 0
+            }
             for d, n, a in donation_trends
         ],
 
         "payment_channels": [
-            {"channel": c or "Other", "gifts": n, "amount": a or 0}
+            {
+                "channel": c or "Other",
+                "gifts": n,
+                "amount": a or 0
+            }
             for c, n, a in payment_channels
         ],
 
         "donor_growth": [
-            {"month": month or "Unknown", "donors": count}
+            {
+                "month": month or "Unknown",
+                "donors": count
+            }
             for month, count in donor_growth
         ],
 
@@ -531,6 +579,7 @@ def stats(s: Session = Depends(get_session), user: User = Depends(current_user))
             for item in recent_activity
         ]
     }
+
 
 
 # ---------- razorpay (webhook + replay share one code path) ----------
