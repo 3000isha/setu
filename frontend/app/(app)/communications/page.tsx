@@ -1,8 +1,9 @@
-﻿
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { api, auth, User } from "@/lib/api";
+import { PageHeader } from "@/components/ui";
 
 type CommunicationDraft = {
   id: number;
@@ -212,35 +213,21 @@ export default function CommunicationsPage() {
       (isAdmin || selectedDraft.created_by === user?.username));
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-indigo-600">
-            DAANSETU / COMMUNICATION
-          </p>
-          <h1 className="mt-1 text-3xl font-bold">
-            NGO Communication
-          </h1>
-          <p className="mt-2 text-sm text-gray-500">
-            Generate, review and manage professional NGO emails using local AI.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Email communications" tone="sky" seeds={[30, 17]} holding="mail"
+        action={<button onClick={clearEditor} className="btn-quiet">+ New email</button>}
+      >
+        Write, review and send your NGO&apos;s emails, with drafts from local AI.
+      </PageHeader>
 
-        <button
-          onClick={clearEditor}
-          className="rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-gray-50"
-        >
-          + New email
-        </button>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-        <aside className="rounded-xl border bg-white p-4">
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_19rem]">
+        <aside className="panel !bg-amber-wash p-4 lg:order-2">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-semibold">Saved emails</h2>
             <button
               onClick={() => void loadDrafts()}
-              className="text-sm text-indigo-600"
+              className="text-sm font-semibold text-bridge"
             >
               Refresh
             </button>
@@ -248,7 +235,7 @@ export default function CommunicationsPage() {
 
           <div className="max-h-[650px] space-y-2 overflow-y-auto">
             {drafts.length === 0 && (
-              <p className="py-6 text-center text-sm text-gray-500">
+              <p className="py-6 text-center text-sm text-mute">
                 No communication drafts yet.
               </p>
             )}
@@ -257,23 +244,23 @@ export default function CommunicationsPage() {
               <button
                 key={draft.id}
                 onClick={() => selectDraft(draft)}
-                className={`w-full rounded-lg border p-3 text-left ${
+                className={`w-full rounded-2xl border-2 bg-white p-3 text-left transition-transform hover:-translate-y-0.5 ${
                   selectedId === draft.id
-                    ? "border-indigo-500 bg-indigo-50"
-                    : "hover:bg-gray-50"
+                    ? "border-ink shadow-pop"
+                    : "border-rule"
                 }`}
               >
                 <p className="truncate text-sm font-semibold">
                   {draft.subject}
                 </p>
-                <p className="mt-1 truncate text-xs text-gray-500">
+                <p className="mt-1 truncate text-xs text-mute">
                   {draft.recipient}
                 </p>
                 <div className="mt-2 flex justify-between gap-2">
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-mute">
                     #{draft.id}
                   </span>
-                  <span className="rounded-full bg-gray-100 px-2 py-1 text-xs">
+                  <span className="badge bg-paper text-mute">
                     {draft.status}
                   </span>
                 </div>
@@ -282,24 +269,25 @@ export default function CommunicationsPage() {
           </div>
         </aside>
 
-        <section className="space-y-5 rounded-xl border bg-white p-5">
+        <section className="panel rise space-y-5 overflow-hidden p-6 pt-0 lg:order-1">
+          <div className="-mx-6 h-3" style={{ background: "repeating-linear-gradient(-45deg,#c3195d 0 16px,#fff 16px 28px,#2b7fd4 28px 44px,#fff 44px 56px)" }} aria-hidden="true" />
           <div>
             <h2 className="text-xl font-bold">
               {selectedId ? `Email Draft #${selectedId}` : "Create an email"}
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1 text-sm text-mute">
               Enter the recipient and instructions. AI creates an editable draft.
             </p>
           </div>
 
           {message && (
-            <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+            <div className="rounded-lg bg-teal-wash p-3 text-sm text-teal">
               {message}
             </div>
           )}
 
           {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div className="rounded-lg bg-signal-wash p-3 text-sm text-signal">
               {error}
             </div>
           )}
@@ -312,7 +300,7 @@ export default function CommunicationsPage() {
               onChange={(e) => setRecipient(e.target.value)}
               disabled={!canEdit || loading}
               placeholder="example@gmail.com"
-              className="w-full rounded-lg border p-3 text-sm disabled:bg-gray-100"
+              className="field"
             />
           </div>
 
@@ -323,7 +311,7 @@ export default function CommunicationsPage() {
               onChange={(e) => setSubject(e.target.value)}
               disabled={!canEdit || loading}
               placeholder="Enter email subject"
-              className="w-full rounded-lg border p-3 text-sm disabled:bg-gray-100"
+              className="field"
             />
           </div>
 
@@ -337,7 +325,7 @@ export default function CommunicationsPage() {
               disabled={!canEdit || loading}
               rows={4}
               placeholder="Explain why this email is being sent and what information it should contain..."
-              className="w-full rounded-lg border p-3 text-sm disabled:bg-gray-100"
+              className="field"
             />
           </div>
 
@@ -345,17 +333,17 @@ export default function CommunicationsPage() {
             <button
               onClick={() => void generateEmail()}
               disabled={loading || !recipient.trim() || !subject.trim() || !purpose.trim()}
-              className="rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="btn-primary"
             >
               {loading ? "Please wait..." : "Generate email with AI"}
             </button>
           )}
 
-          <div className="space-y-2 border-t pt-5">
+          <div className="space-y-2 border-t border-rule pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-sm font-semibold">Email body</label>
               {provider && (
-                <span className="text-xs text-gray-500">
+                <span className="text-xs text-mute">
                   Generated by: {provider}
                 </span>
               )}
@@ -367,17 +355,17 @@ export default function CommunicationsPage() {
               disabled={!canEdit || loading || !selectedId}
               rows={14}
               placeholder="Your generated email will appear here..."
-              className="w-full rounded-lg border p-4 text-sm leading-6 disabled:bg-gray-100"
+              className="field p-4 leading-6"
             />
           </div>
 
           {selectedId && (
-            <div className="flex flex-wrap gap-3 border-t pt-5">
+            <div className="flex flex-wrap gap-3 border-t border-rule pt-5">
               {canEdit && status === "draft" && (
                 <button
                   onClick={() => void saveDraft()}
                   disabled={loading}
-                  className="rounded-lg border px-5 py-2.5 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50"
+                  className="btn-quiet"
                 >
                   Save changes
                 </button>
@@ -387,7 +375,7 @@ export default function CommunicationsPage() {
                 <button
                   onClick={() => void approveDraft()}
                   disabled={loading}
-                  className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="btn-primary"
                 >
                   Approve email
                 </button>
@@ -397,7 +385,7 @@ export default function CommunicationsPage() {
                 <button
                   onClick={() => void sendDraft()}
                   disabled={loading}
-                  className="rounded-lg bg-green-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                  className="btn-primary"
                 >
                   Send email
                 </button>
@@ -407,7 +395,7 @@ export default function CommunicationsPage() {
                 <button
                   onClick={() => void recoverDraft()}
                   disabled={loading}
-                  className="rounded-lg border border-orange-300 px-5 py-2.5 text-sm font-semibold text-orange-700 hover:bg-orange-50 disabled:opacity-50"
+                  className="btn border border-amber text-amber hover:bg-amber-wash"
                 >
                   Recover failed email
                 </button>
@@ -416,14 +404,14 @@ export default function CommunicationsPage() {
           )}
 
           {selectedDraft && (
-            <div className="rounded-lg bg-gray-50 p-4 text-xs text-gray-600">
+            <div className="rounded-lg bg-paper p-4 text-xs text-mute">
               <p>Status: <strong>{selectedDraft.status}</strong></p>
               <p>Created by: {selectedDraft.created_by}</p>
               {selectedDraft.approved_by && (
                 <p>Approved by: {selectedDraft.approved_by}</p>
               )}
               {selectedDraft.last_error && (
-                <p className="mt-2 break-words text-red-700">
+                <p className="mt-2 break-words text-signal">
                   Last error: {selectedDraft.last_error}
                 </p>
               )}
@@ -432,7 +420,7 @@ export default function CommunicationsPage() {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

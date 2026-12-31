@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { Avatar } from "@/components/art";
+import { PageHeader } from "@/components/ui";
 
 type D = { id: string; name: string; email: string; phone: string; city: string; donor_type: string };
 
@@ -17,25 +19,24 @@ export default function Donors() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-3xl font-bold">Donors</h1>
-        <p className="mt-1 text-mute">Search by name, email, phone or donor ID.</p>
-      </header>
-      <input className="field max-w-md" placeholder="Start typing a name" aria-label="Search donors" value={q} onChange={(e) => setQ(e.target.value)} />
+      <PageHeader title="Donor directory" tone="rani" seeds={[13, 30]} holding="heart">Search by name, email, phone or donor ID, then open a donor to see their gift history.</PageHeader>
+      <input className="field !rounded-full !border-ink !px-6 !py-4 !text-base shadow-pop" placeholder="Search by name, email, phone or donor ID" aria-label="Search donors" value={q} onChange={(e) => setQ(e.target.value)} />
       {err && <p role="alert" className="text-signal">{err}</p>}
       {data && (
         <>
           <p className="text-sm text-mute">{data.total.toLocaleString("en-IN")} found{data.total > data.items.length ? `, showing the first ${data.items.length}` : ""}.</p>
-          <div className="panel divide-y divide-rule">
-            {data.items.map((d) => (
-              <Link key={d.id} href={`/donors/${d.id}`} className="grid gap-1 px-5 py-3 hover:bg-bridge-wash md:grid-cols-[14rem_1fr_8rem]">
-                <span className="font-semibold">{d.name}</span>
-                <span className="truncate text-sm text-mute">{[d.email, d.phone].filter(Boolean).join("  |  ") || "No contact details"}</span>
-                <span className="text-sm">{d.city}</span>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {data.items.map((d, n) => (
+              <Link key={d.id} href={`/donors/${d.id}`} style={{ animationDelay: `${Math.min(n, 12) * 40}ms` }}
+                className="panel rise flex flex-col items-center px-4 py-6 text-center transition-transform hover:-translate-y-2 hover:rotate-1 hover:shadow-lift">
+                <Avatar name={d.name} className="h-24 w-24" />
+                <span className="mt-3 font-display text-lg font-extrabold leading-tight">{d.name}</span>
+                <span className="mt-1 w-full truncate text-xs text-mute">{d.email || d.phone || "No contact details"}</span>
+                {d.city && <span className="badge mt-3 bg-amber-wash">{d.city}</span>}
               </Link>
             ))}
-            {data.items.length === 0 && <p className="px-5 py-6 text-mute">No donors match that search.</p>}
           </div>
+          {data.items.length === 0 && <p className="panel px-5 py-10 text-center text-mute">No donors match that search.</p>}
         </>
       )}
     </div>

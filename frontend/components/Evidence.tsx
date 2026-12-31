@@ -10,7 +10,7 @@ const marks: Record<Tone, string> = { agree: "Agrees", differ: "Differs", partia
 
 export function Chip({ label, tone, detail }: { label: string; tone: Tone; detail?: string }) {
   return (
-    <li className={`flex items-baseline justify-between gap-3 rounded px-2.5 py-1 text-sm ${tones[tone]}`}>
+    <li className={`flex items-baseline justify-between gap-3 rounded-full px-3.5 py-1 text-sm ${tones[tone]}`}>
       <span className="font-semibold">{label}</span>
       <span>{detail ?? marks[tone]}</span>
     </li>

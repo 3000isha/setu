@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart, HBars, Progress } from "@/components/Charts";
 import { API, api, auth, rupees } from "@/lib/api";
+import { PageHeader } from "@/components/ui";
+import { Person } from "@/components/art";
 
 type Kind = "monthly" | "quarterly" | "yearly" | "custom";
 type Stats = { total: number; gifts: number; donors: number; average: number; largest: number; repeat_donors: number; repeat_percent: number };
@@ -97,20 +99,18 @@ export default function Reports() {
   const c = rep?.kpis.current;
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold">Reports</h1>
-        <p className="mt-1 max-w-2xl text-mute">Choose a period, see the figures and charts, and download a PDF you can share. Reports count approved payments only, and no donor is named.</p>
-      </header>
+      <PageHeader title="Fundraising reports" tone="sun" seeds={[27, 5]} holding="chart">Choose a period, see the figures and charts, and download a PDF you can share. Reports count approved payments only, and no donor is named.</PageHeader>
 
-      <section className="panel space-y-5 p-5" aria-label="Choose a report">
+      <div className="grid items-start gap-8 lg:grid-cols-[19rem_1fr]">
+      <section className="panel space-y-5 !bg-lilac p-5 lg:sticky lg:top-36" aria-label="Choose a report">
         <div role="radiogroup" aria-label="Report type" className="flex flex-wrap gap-2">
           {KINDS.map(([k, label]) => (
             <button key={k} role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-              className={`btn ${kind === k ? "bg-ink text-white" : "border border-rule bg-white text-ink hover:bg-bridge-wash"}`}>{label}</button>
+              className={`btn !px-3 !py-1.5 ${kind === k ? "bg-ink text-white" : "bg-white"}`}>{label}</button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-end gap-4">
+        <div className="flex flex-col gap-4 [&_select]:!w-full">
           {kind === "monthly" && (<>
             <label className="text-sm font-semibold">Month<select className="field mt-1 block w-auto font-normal" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
@@ -145,16 +145,24 @@ export default function Reports() {
         {err && <p role="alert" className="rounded bg-signal-wash px-3 py-2 text-sm text-signal">{err}</p>}
       </section>
 
+      {!rep && (
+        <div className="panel rise flex min-h-80 flex-col items-center justify-center p-8 text-center">
+          <Person seed={27} holding="chart" waving className="bob h-48" />
+          <h2 className="mt-4 text-2xl font-extrabold">Your report will appear here</h2>
+          <p className="mt-1 text-mute">Pick a period on the left, then choose Show report.</p>
+        </div>
+      )}
+
       {rep && c && (
         <article className="space-y-8" aria-label="Report preview">
-          <header className="rounded bg-ink p-6 text-white">
+          <header className="rounded-[2rem] border-b-8 border-marigold bg-ink p-8 text-white">
             <p className="text-sm text-white/70">{rep.org}</p>
             <h2 className="font-display text-3xl font-bold">Fundraising report</h2>
             <p className="mt-1 text-lg font-semibold">{rep.period.label}</p>
             <p className="text-sm text-white/70">{rep.campaign_filter ?? "All campaigns"} | compared with {rep.previous_period.short}</p>
           </header>
 
-          <dl className="grid gap-px overflow-hidden rounded border border-rule bg-rule sm:grid-cols-4">
+          <dl className="grid gap-0.5 overflow-hidden rounded-3xl border-2 border-ink bg-ink sm:grid-cols-2 xl:grid-cols-4">
             <Kpi label="Total raised" value={rupees(c.total)} pct={rep.kpis.change.total} />
             <Kpi label="Gifts" value={String(c.gifts)} pct={rep.kpis.change.gifts} />
             <Kpi label="Donors" value={String(c.donors)} pct={rep.kpis.change.donors} />
@@ -176,13 +184,13 @@ export default function Reports() {
             {rep.campaigns.length === 0 && <p className="mt-2 text-mute">No campaigns had gifts or were running in this period.</p>}
             <ul className="mt-3 space-y-4">
               {rep.campaigns.map((cp) => (
-                <li key={cp.name} className="panel border-l-4 border-l-bridge p-5">
+                <li key={cp.name} className="panel !border-l-[14px] p-5">
                   <h4 className="font-display text-xl font-bold">{cp.name}</h4>
                   <p className="text-sm text-mute">
                     {cp.start_date && cp.end_date ? `Runs ${nice(cp.start_date)} to ${nice(cp.end_date)}` : cp.start_date ? `Started ${nice(cp.start_date)}, ongoing` : "Dates not recorded"}{cp.status && ` | ${cap(cp.status)}`}
                   </p>
                   <p className={`mt-2 ${cp.description ? "" : "text-sm text-mute"}`}>{cp.description || "No description yet. Add one under Campaign details below."}</p>
-                  <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-6">
+                  <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                     {[["Raised in period", rupees(cp.total)], ["Gifts", String(cp.gifts)], ["Donors", String(cp.donors)], ["Average gift", cp.gifts ? rupees(cp.average) : "-"], ["Share of total", `${cp.share_percent}%`]].map(([k, v]) => (
                       <div key={k}><dt className="text-mute">{k}</dt><dd className="font-semibold">{v}</dd></div>))}
                     <div><dt className="text-mute">Change</dt><dd><Delta pct={cp.change_percent} /></dd></div>
@@ -196,7 +204,7 @@ export default function Reports() {
             <div className="grid gap-8 lg:grid-cols-2">
               {rep.campaigns.length > 1 && <section><h3 className="text-xl font-bold">Share of money by campaign</h3><div className="panel mt-3 p-4"><HBars data={rep.campaigns.filter((x) => x.total).map((x) => ({ label: x.name, value: x.total }))} /></div></section>}
               <section><h3 className="text-xl font-bold">How gifts arrived</h3><div className="panel mt-3 p-4"><HBars color="bg-teal" data={rep.channels.map((x) => ({ label: cap(x.channel), value: x.amount }))} /></div></section>
-              <section><h3 className="text-xl font-bold">Size of gifts</h3><div className="panel mt-3 p-3"><BarChart width={460} money={false} color="#a8700a" title="Number of gifts in each size band" data={rep.gift_sizes.map((x) => ({ label: x.label, value: x.gifts }))} /></div></section>
+              <section><h3 className="text-xl font-bold">Size of gifts</h3><div className="panel mt-3 p-3"><BarChart width={460} money={false} color="#ffb21a" title="Number of gifts in each size band" data={rep.gift_sizes.map((x) => ({ label: x.label, value: x.gifts }))} /></div></section>
             </div>
           )}
 
@@ -206,6 +214,7 @@ export default function Reports() {
               {rep.notes.map((n) => <li key={n}>{n}</li>)}</ul></section>
         </article>
       )}
+      </div>
 
       <CampaignDetails onSaved={() => opts && api<Options>("/reports/options").then(setOpts)} />
     </div>

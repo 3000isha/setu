@@ -1,26 +1,54 @@
+
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
+  content: [
+    "./app/**/*.{ts,tsx}",
+    "./components/**/*.{ts,tsx}",
+    "./lib/**/*.{ts,tsx}",
+  ],
   theme: {
     extend: {
       colors: {
-        ink: "#0f2347",
-        bridge: { DEFAULT: "#1d5fd0", dark: "#164aa6", wash: "#e8effc" },
-        teal: { DEFAULT: "#12907f", wash: "#e1f3f0" },
-        amber: { DEFAULT: "#a8700a", wash: "#fbf0d9" },
-        signal: { DEFAULT: "#b83232", wash: "#fbe6e6" },
-        paper: "#f5f7fb",
-        rule: "#dfe4ee",
-        mute: "#5d6b85",
+        ink: "#241a52",
+        bridge: {
+          DEFAULT: "#c3195d",
+          dark: "#9c0f48",
+          wash: "#ffe4ef",
+        },
+        teal: {
+          DEFAULT: "#08716c",
+          wash: "#d5f4ee",
+        },
+        amber: {
+          DEFAULT: "#8a5100",
+          wash: "#ffedbf",
+        },
+        signal: {
+          DEFAULT: "#b32b25",
+          wash: "#ffe2dc",
+        },
+        marigold: "#ffb21a",
+        sky: "#cde8ff",
+        lilac: "#e7defd",
+        paper: "#f7f3ff",
+        rule: "#ddd4f4",
+        mute: "#625a86",
       },
       fontFamily: {
         display: ['"Bricolage Grotesque Variable"', "system-ui", "sans-serif"],
         sans: ['"Public Sans Variable"', "system-ui", "sans-serif"],
       },
-      borderRadius: { DEFAULT: "6px" },
+      borderRadius: {
+        DEFAULT: "12px",
+      },
+      boxShadow: {
+        pop: "4px 4px 0 #241a52",
+        lift: "7px 7px 0 #241a52",
+      },
     },
   },
   plugins: [],
 };
+
 export default config;

@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api, ApiError, auth, Report } from "@/lib/api";
+import { Person } from "@/components/art";
+import { PageHeader } from "@/components/ui";
 
 const friendly: Record<string, string> = {
   missing_column: "A required column is missing",
@@ -133,18 +135,21 @@ function Upload({
     : {};
 
   return (
-    <section className="panel p-5 space-y-3">
+    <section className="panel rise space-y-3 p-6">
       <h2 className="text-xl font-bold">{title}</h2>
 
       <p className="text-sm text-mute">{hint}</p>
 
-      <label className="block text-sm font-semibold">
-        Choose file
-
+      <label className="group relative flex cursor-pointer flex-col items-center rounded-3xl border-[3px] border-dashed border-ink bg-paper px-4 py-8 text-center hover:bg-amber-wash">
+        <svg viewBox="0 0 80 70" className="bob h-20" aria-hidden="true" stroke="#241a52" strokeWidth="2.5" strokeLinejoin="round">
+          <path d="M8 14h22l7 8h35v42H8z" fill="#ffb21a" />
+          <path d="M40 54V32M31 40l9-9 9 9" fill="none" strokeLinecap="round" />
+        </svg>
+        <span className="mt-2 font-bold">Drop your file here, or click to choose</span>
         <input
           type="file"
           aria-label={`${title} file`}
-          className="mt-2 block w-full text-sm"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           onChange={(e) =>
             selectFile(e.target.files?.[0] ?? null)
           }
@@ -308,17 +313,22 @@ export default function ImportPage() {
 
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold">Import files</h1>
+      <PageHeader title="Import donor and payment data" tone="sky" seeds={[2, 41]} holding="chart">
+        Upload donor lists and payment exports as CSV or Excel.
+        Each file is checked first, and nothing is saved until
+        you confirm.
+      </PageHeader>
 
-        <p className="mt-1 max-w-2xl text-mute">
-          Upload donor lists and payment exports as CSV or Excel.
-          Each file is checked first, and nothing is saved until
-          you confirm.
-        </p>
-      </header>
+      <ol className="grid gap-4 sm:grid-cols-3">
+        {[["Choose a file", "Drop it on a box below"], ["Check it", "Nothing is saved yet"], ["Import and match", "Confirm, then find matches"]].map(([t, d], n) => (
+          <li key={t} className="rise flex items-center gap-3" style={{ animationDelay: `${n * 120}ms` }}>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-marigold font-display text-xl font-extrabold shadow-pop">{n + 1}</span>
+            <span><span className="block font-bold">{t}</span><span className="text-sm text-mute">{d}</span></span>
+          </li>
+        ))}
+      </ol>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Upload
           kind="donors"
           title="Donor list"
@@ -334,8 +344,10 @@ export default function ImportPage() {
         />
       </div>
 
-      <section className="panel p-5">
-        <h2 className="text-xl font-bold">Find matches</h2>
+      <section className="panel rise flex flex-wrap items-center gap-6 !bg-teal-wash p-6">
+        <Person seed={27} holding="lens" className="bob h-36" />
+        <div>
+        <h2 className="text-2xl font-extrabold">Find matches</h2>
 
         <p className="text-sm text-mute">
           Compares new payments with your donor list and prepares
@@ -366,6 +378,7 @@ export default function ImportPage() {
               Simulate 10 Razorpay payments
             </button>
           )}
+        </div>
         </div>
       </section>
 

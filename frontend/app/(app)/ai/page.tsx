@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { api, auth, rupees } from "@/lib/api";
+import { PageHeader } from "@/components/ui";
 
 type Donor = {
   id: string;
@@ -60,16 +61,13 @@ export default function AIStudio() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
 
-  const [report, setReport] = useState("");
   const [provider, setProvider] = useState("");
-
   const [status, setStatus] = useState<AIStatus | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
   const isAdmin = auth.user()?.role === "admin";
 
-  // Search donors.
   useEffect(() => {
     let cancelled = false;
 
@@ -84,14 +82,10 @@ export default function AIStudio() {
           `/donors?q=${encodeURIComponent(donorSearch.trim())}&limit=20`
         );
 
-        if (!cancelled) {
-          setDonors(result.items);
-        }
+        if (!cancelled) setDonors(result.items);
       } catch (e) {
         if (!cancelled) {
-          setMessage(
-            e instanceof Error ? e.message : "Donor search failed."
-          );
+          setMessage(e instanceof Error ? e.message : "Donor search failed.");
         }
       }
     }, 300);
@@ -102,20 +96,23 @@ export default function AIStudio() {
     };
   }, [donorSearch]);
 
-  // Load AI settings for admin.
   useEffect(() => {
     if (isAdmin) {
       api<AIStatus>("/ai/status")
         .then(setStatus)
         .catch((e) =>
-          setMessage(
-            e instanceof Error ? e.message : "Could not load AI status."
-          )
+          setMessage(e instanceof Error ? e.message : "Could not load AI status.")
         );
     }
   }, [isAdmin]);
 
-  // Load selected donor.
+  function clearEmail() {
+    setEmailDraft(null);
+    setRecipient("");
+    setSubject("");
+    setBody("");
+  }
+
   async function chooseDonor(id: string) {
     setProfile(null);
     setTxnId("");
@@ -130,20 +127,10 @@ export default function AIStudio() {
       const result = await api<Profile>(`/donors/${id}`);
       setProfile(result);
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Could not load donor profile."
-      );
+      setMessage(e instanceof Error ? e.message : "Could not load donor profile.");
     }
   }
 
-  function clearEmail() {
-    setEmailDraft(null);
-    setRecipient("");
-    setSubject("");
-    setBody("");
-  }
-
-  // Generate and save a real email draft in the backend.
   async function makeDraft() {
     if (!txnId) return;
 
@@ -163,19 +150,14 @@ export default function AIStudio() {
       setBody(result.body);
       setProvider(result.provider || "template");
 
-      setMessage(
-        `Email draft #${result.id} created successfully. Review it before sending.`
-      );
+      setMessage(`Email draft #${result.id} created successfully. Review it before sending.`);
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Email draft generation failed."
-      );
+      setMessage(e instanceof Error ? e.message : "Email draft generation failed.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Save edited email details.
   async function saveDraft() {
     if (!emailDraft) return;
 
@@ -183,38 +165,24 @@ export default function AIStudio() {
     setMessage("");
 
     try {
-      const result = await api<EmailDraft>(
-        `/emails/${emailDraft.id}`,
-        {
-          method: "PUT",
-          json: {
-            recipient,
-            subject,
-            body,
-          },
-        }
-      );
+      const result = await api<EmailDraft>(`/emails/${emailDraft.id}`, {
+        method: "PUT",
+        json: { recipient, subject, body },
+      });
 
       setEmailDraft(result);
       setMessage("Email draft saved successfully.");
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Could not save email draft."
-      );
+      setMessage(e instanceof Error ? e.message : "Could not save email draft.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Admin approval.
   async function approveDraft() {
     if (!emailDraft) return;
 
-    const confirmed = window.confirm(
-      "Approve this email draft? It will not be sent yet."
-    );
-
-    if (!confirmed) return;
+    if (!window.confirm("Approve this email draft? It will not be sent yet.")) return;
 
     setBusy(true);
     setMessage("");
@@ -228,23 +196,16 @@ export default function AIStudio() {
       setEmailDraft(result);
       setMessage("Email approved. You can now send it.");
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Email approval failed."
-      );
+      setMessage(e instanceof Error ? e.message : "Email approval failed.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Admin sends the approved email.
   async function sendDraft() {
     if (!emailDraft) return;
 
-    const confirmed = window.confirm(
-      `Send this email to ${emailDraft.recipient}?`
-    );
-
-    if (!confirmed) return;
+    if (!window.confirm(`Send this email to ${emailDraft.recipient}?`)) return;
 
     setBusy(true);
     setMessage("");
@@ -258,15 +219,12 @@ export default function AIStudio() {
       setEmailDraft(result);
       setMessage("Email sent successfully.");
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Email sending failed."
-      );
+      setMessage(e instanceof Error ? e.message : "Email sending failed.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Recover a failed email. Recovery does not send it.
   async function recoverDraft() {
     if (!emailDraft) return;
 
@@ -286,39 +244,12 @@ export default function AIStudio() {
 
       setMessage("Failed email recovered. Review it before approval.");
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Could not recover email."
-      );
+      setMessage(e instanceof Error ? e.message : "Could not recover email.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Generate campaign report.
-  async function makeReport() {
-    setBusy(true);
-    setMessage("");
-
-    try {
-      const result = await api<{
-        report: string;
-        provider: string;
-      }>("/ai/report", {
-        method: "POST",
-      });
-
-      setReport(result.report);
-      setProvider(result.provider);
-    } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Report generation failed."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Enable or disable local AI.
   async function toggleAI(enabled: boolean) {
     try {
       const result = await api<{ enabled: boolean }>("/ai/settings", {
@@ -326,45 +257,32 @@ export default function AIStudio() {
         json: { enabled },
       });
 
-      setStatus(
-        status ? { ...status, enabled: result.enabled } : null
-      );
-
+      setStatus(status ? { ...status, enabled: result.enabled } : null);
       setMessage(`Local AI ${enabled ? "enabled" : "disabled"}.`);
     } catch (e) {
-      setMessage(
-        e instanceof Error ? e.message : "Could not update AI setting."
-      );
+      setMessage(e instanceof Error ? e.message : "Could not update AI setting.");
     }
   }
 
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold">AI drafts & reports</h1>
-        <p className="mt-1 max-w-2xl text-mute">
-          Create thank-you emails and campaign summaries using your local
-          Ollama model. Emails must be reviewed before sending.
-        </p>
-      </header>
+      <PageHeader title="Thank-you emails" tone="lilac" seeds={[19, 8]} holding="mail">
+        Create personalised donor thank-you emails using your local Ollama model.
+        Every email must be reviewed before sending.
+      </PageHeader>
 
       {message && (
-        <p
-          role="status"
-          className="rounded bg-bridge-wash px-3 py-2 text-sm"
-        >
+        <p role="status" className="rounded bg-bridge-wash px-3 py-2 text-sm">
           {message}
         </p>
       )}
 
-      {/* AI settings */}
       {isAdmin && status && (
         <section className="panel flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <h2 className="font-bold">Local AI controls</h2>
             <p className="text-sm text-mute">
-              {status.provider} · {status.model}. Template fallback remains
-              available.
+              {status.provider} · {status.model}. Template fallback remains available.
             </p>
           </div>
 
@@ -379,19 +297,17 @@ export default function AIStudio() {
         </section>
       )}
 
-      {/* Thank-you email */}
-      <section className="panel space-y-4 p-5">
+      <section className="panel rise mx-auto w-full max-w-3xl space-y-5 p-6">
         <div>
-          <h2 className="text-xl font-bold">Thank-you email</h2>
+          <h2 className="text-2xl font-extrabold">Thank-you email draft</h2>
           <p className="text-sm text-mute">
-            Select a donor and an approved donation. Donor identity and
-            contact information are not sent to Ollama.
+            Select a donor and an approved donation to prepare a thank-you email.
+            Donor identity and contact information are not sent to Ollama.
           </p>
         </div>
 
         <label className="block text-sm font-semibold">
           Search donor
-
           <input
             className="field mt-1"
             type="text"
@@ -410,9 +326,7 @@ export default function AIStudio() {
                 className="block w-full border-b border-rule p-3 text-left last:border-b-0 hover:bg-bridge-wash"
                 onClick={() => chooseDonor(donor.id)}
               >
-                <span className="block font-semibold">
-                  {donor.name}
-                </span>
+                <span className="block font-semibold">{donor.name}</span>
                 <span className="text-xs text-mute">
                   {donor.id} · {donor.email || donor.phone || ""}
                 </span>
@@ -422,9 +336,7 @@ export default function AIStudio() {
         )}
 
         {donorSearch.trim() && donors.length === 0 && (
-          <p className="text-sm text-mute">
-            No matching donors found yet.
-          </p>
+          <p className="text-sm text-mute">No matching donors found yet.</p>
         )}
 
         {profile && (
@@ -452,7 +364,6 @@ export default function AIStudio() {
 
         <label className="block text-sm font-semibold">
           Approved donation
-
           <select
             className="field mt-1"
             value={txnId}
@@ -463,14 +374,9 @@ export default function AIStudio() {
             disabled={!profile || profile.transactions.length === 0}
           >
             <option value="">Select a donation</option>
-
             {profile?.transactions.map((transaction) => (
-              <option
-                key={transaction.id}
-                value={transaction.id}
-              >
-                {transaction.date} · {rupees(transaction.amount)} ·{" "}
-                {transaction.campaign || "Unassigned"}
+              <option key={transaction.id} value={transaction.id}>
+                {transaction.date} · {rupees(transaction.amount)} · {transaction.campaign || "Unassigned"}
               </option>
             ))}
           </select>
@@ -491,15 +397,11 @@ export default function AIStudio() {
           {busy ? "Working..." : "Generate email draft"}
         </button>
 
-        {/* Editable email draft */}
         {emailDraft && (
           <div className="space-y-4 rounded border border-rule bg-paper p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold">
-                Email draft #{emailDraft.id}
-              </h3>
-
-              <span className="rounded bg-bridge-wash px-3 py-1 text-xs font-bold uppercase">
+              <h3 className="font-bold">Email draft #{emailDraft.id}</h3>
+              <span className="badge bg-bridge-wash text-bridge">
                 {emailDraft.status}
               </span>
             </div>
@@ -510,7 +412,6 @@ export default function AIStudio() {
 
             <label className="block text-sm font-semibold">
               Recipient email
-
               <input
                 className="field mt-1"
                 type="email"
@@ -522,10 +423,8 @@ export default function AIStudio() {
 
             <label className="block text-sm font-semibold">
               Subject
-
               <input
                 className="field mt-1"
-                type="text"
                 value={subject}
                 disabled={emailDraft.status !== "draft"}
                 onChange={(e) => setSubject(e.target.value)}
@@ -534,7 +433,6 @@ export default function AIStudio() {
 
             <label className="block text-sm font-semibold">
               Email message
-
               <textarea
                 className="field mt-1 min-h-48 w-full"
                 value={body}
@@ -589,7 +487,7 @@ export default function AIStudio() {
 
             {emailDraft.status === "failed" && (
               <div className="space-y-2">
-                <p className="text-sm font-semibold text-red-700">
+                <p className="text-sm font-semibold text-signal">
                   Email sending failed.
                 </p>
 
@@ -617,48 +515,8 @@ export default function AIStudio() {
               {emailDraft.approved_by
                 ? ` · Approved by: ${emailDraft.approved_by}`
                 : ""}
-              {` · Send attempts: ${emailDraft.attempts}`}
+              · Send attempts: {emailDraft.attempts}
             </p>
-          </div>
-        )}
-      </section>
-
-      {/* Campaign report */}
-      <section className="panel space-y-4 p-5">
-        <div>
-          <h2 className="text-xl font-bold">Campaign report</h2>
-          <p className="text-sm text-mute">
-            Uses aggregate approved payment totals only; no donor-level
-            records are included.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy}
-          onClick={makeReport}
-        >
-          {busy ? "Working..." : "Generate campaign report"}
-        </button>
-
-        {report && (
-          <div className="rounded border border-rule bg-paper p-4">
-            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-mute">
-              {provider === "ollama"
-                ? "Generated locally"
-                : "Template report"}
-            </p>
-
-            <p className="whitespace-pre-wrap">{report}</p>
-
-            <button
-              type="button"
-              className="btn-quiet mt-3"
-              onClick={() => navigator.clipboard.writeText(report)}
-            >
-              Copy report
-            </button>
           </div>
         )}
       </section>

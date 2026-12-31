@@ -2,6 +2,8 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { auth, User } from "@/lib/api";
+import { Logo } from "@/components/ui";
+import { BridgeScene } from "@/components/art";
 
 export default function Login() {
   const router = useRouter();
@@ -30,16 +32,24 @@ export default function Login() {
   }
 
   return (
-    <main className="grid min-h-screen md:grid-cols-2">
-      <section className="flex flex-col justify-end bg-ink p-10 text-white">
-        <h1 className="font-display text-5xl font-bold leading-tight">From donation data to lasting impact.</h1>
-        <p className="mt-4 max-w-md text-white/70">
-          Import payments, check suggested matches, and keep every donor relationship in one place.
-        </p>
-      </section>
-      <section className="flex items-center justify-center p-8">
-        <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-          <h2 className="font-display text-2xl font-bold">Sign in</h2>
+    <main className="flex min-h-screen flex-col bg-sky">
+      <div className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 py-10 lg:grid-cols-[1.2fr_1fr]">
+        <section className="rise">
+          <div className="flex items-center gap-3">
+            <Logo className="h-12 w-12" />
+            <p className="font-display text-3xl font-extrabold">DaanSetu</p>
+          </div>
+          <h1 className="mt-6 text-5xl font-extrabold leading-[1.02] md:text-6xl">Every gift deserves to reach a name.</h1>
+          <p className="mt-4 max-w-md text-base">
+            Import payments, check suggested matches, and keep every donor relationship in one place.
+          </p>
+        </section>
+        <div className="flex justify-center lg:justify-end">
+        <form onSubmit={submit} className="panel rise relative w-full max-w-sm space-y-4 bg-white p-7">
+          <div>
+            <h2 className="text-2xl font-bold">Sign in to your account</h2>
+            <p className="mt-1 text-sm text-mute">For authorised NGO staff and administrators.</p>
+          </div>
           <label className="block text-sm font-semibold">Username
             <input name="username" required autoComplete="username" className="field mt-1 font-normal" />
           </label>
@@ -47,9 +57,11 @@ export default function Login() {
             <input name="password" type="password" required autoComplete="current-password" className="field mt-1 font-normal" />
           </label>
           {error && <p role="alert" className="rounded bg-signal-wash px-3 py-2 text-sm text-signal">{error}</p>}
-          <button className="btn-primary w-full" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
+          <button className="btn-primary w-full" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
         </form>
-      </section>
+        </div>
+      </div>
+      <BridgeScene className="h-56 w-full border-t-2 border-ink md:h-72" />
     </main>
   );
 }

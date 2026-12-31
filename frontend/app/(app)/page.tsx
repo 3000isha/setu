@@ -3,22 +3,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { api } from "@/lib/api";
+import { api, auth } from "@/lib/api";
+import { BridgeScene, Holding, Person } from "@/components/art";
+import { CountUp, Donut, Trend } from "@/components/viz";
 
 type Campaign = {
   campaign: string;
@@ -74,8 +61,7 @@ type Stats = {
   recent_activity: Activity[];
 };
 
-const TEAL = "#147d75";
-const COLORS = ["#147d75", "#e2a65a", "#548eaa", "#8b83b8", "#d17b70", "#9aab85"];
+const COLORS = ["#c3195d", "#ffb21a", "#08716c", "#6a4fd8", "#ef6a3a", "#2b7fd4"];
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -100,61 +86,35 @@ const dateLabel = (value: string) =>
     month: "short",
   });
 
-function Card({
-  label,
-  value,
-  detail,
-  href,
-  icon,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  href: string;
-  icon: string;
-}) {
+function Stat({ label, value, format, detail, href, color }: { label: string; value: number; format: (n: number) => string; detail: string; href: string; color: string }) {
   return (
-    <Link
-      href={href}
-      className="group rounded-2xl border border-[#e8e4d9] bg-white p-5 shadow-sm transition-all hover:-translate-y-1 hover:border-[#147d75]/40 hover:shadow-md"
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-[#687873]">{label}</span>
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e9f3ef] text-lg text-[#147d75]">
-          {icon}
-        </span>
-      </div>
-      <p className="mt-4 text-2xl font-bold tracking-tight text-[#173d38]">
-        {value}
-      </p>
-      <p className="mt-1 text-xs text-[#87938d]">{detail}</p>
-      <p className="mt-4 text-xs font-semibold text-[#147d75] opacity-0 transition-opacity group-hover:opacity-100">
-        View details →
-      </p>
+    <Link href={href} className={`rise group flex flex-col px-5 py-5 transition-colors hover:bg-amber-wash ${color}`}>
+      <span className="text-sm font-bold">{label}</span>
+      <span className="mt-1 font-display text-4xl font-extrabold tabular-nums"><CountUp value={value} format={format} /></span>
+      <span className="mt-1 text-xs text-mute">{detail}</span>
     </Link>
   );
 }
 
-function Section({
-  title,
-  subtitle,
-  children,
-  className = "",
-}: {
-  title: string;
-  subtitle?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
+function Task({ href, count, title, text, seed, holding, color }: { href: string; count: number; title: string; text: string; seed: number; holding: Holding; color: string }) {
   return (
-    <section
-      className={`rounded-2xl border border-[#e8e4d9] bg-white p-5 shadow-sm ${className}`}
-    >
+    <Link href={href} className={`panel rise flex items-end justify-between gap-2 overflow-hidden px-5 pt-5 transition-transform hover:-translate-y-1.5 hover:shadow-lift ${color}`}>
+      <div className="pb-5">
+        <p className="font-display text-6xl font-extrabold leading-none"><CountUp value={count} format={number} /></p>
+        <p className="mt-2 text-lg font-bold">{title}</p>
+        <p className="text-sm text-ink/70">{text}</p>
+      </div>
+      <div className="bob"><Person seed={seed} holding={holding} className="h-32" /></div>
+    </Link>
+  );
+}
+
+function Section({ title, subtitle, children, className = "" }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`panel rise p-6 ${className}`}>
       <div className="mb-5">
-        <h2 className="text-lg font-bold text-[#173d38]">{title}</h2>
-        {subtitle && (
-          <p className="mt-1 text-xs text-[#87938d]">{subtitle}</p>
-        )}
+        <h2 className="text-2xl font-extrabold">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm text-mute">{subtitle}</p>}
       </div>
       {children}
     </section>
@@ -197,7 +157,7 @@ export default function Overview() {
 
   if (error) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">
+      <div className="rounded-xl bg-signal-wash p-5 text-sm text-signal">
         {error}
       </div>
     );
@@ -205,7 +165,7 @@ export default function Overview() {
 
   if (!stats) {
     return (
-      <div className="flex min-h-64 items-center justify-center text-sm text-[#687873]">
+      <div className="flex min-h-64 items-center justify-center text-sm text-mute">
         Loading your dashboard...
       </div>
     );
@@ -217,11 +177,6 @@ export default function Overview() {
   const rejected = stats.decisions.rejected ?? 0;
   const unresolved = stats.decisions.unresolved ?? 0;
 
-  const matchingData = [
-    { name: "Linked to donors", value: stats.matched },
-    { name: "Not yet linked", value: Math.max(0, stats.unmatched) },
-  ];
-
   const totalGifts = filteredTrends.reduce(
     (sum, item) => sum + item.gifts,
     0
@@ -232,114 +187,35 @@ export default function Overview() {
     0
   );
 
-  return (
-    <div className="space-y-7 pb-10">
-      {/* Header */}
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#147d75]">
-            DaanSetu · Administration
-          </p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#173d38]">
-            Overview
-          </h1>
-          <p className="mt-1 text-sm text-[#687873]">
-            Your organisation&apos;s donation and donor activity at a glance.
-          </p>
-        </div>
-        <Link
-          href="/reports"
-          className="inline-flex items-center justify-center rounded-xl bg-[#147d75] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#10665f]"
-        >
-          Generate report →
-        </Link>
-      </header>
+  const firstName = auth.user()?.full_name.split(" ")[0] ?? "there";
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card
-          label="Total donors"
-          value={number(stats.donors)}
-          detail="Donor records in your database"
-          href="/donors"
-          icon="♙"
-        />
-        <Card
-          label="Total transactions"
-          value={number(stats.transactions)}
-          detail="All recorded payment entries"
-          href="/transactions"
-          icon="↗"
-        />
-        <Card
-          label="Recorded transaction value"
-          value={compactMoney(stats.total_amount)}
-          detail="Value of all recorded transactions"
-          href="/transactions"
-          icon="₹"
-        />
-        <Card
-          label="Matched donation value"
-          value={compactMoney(stats.matched_amount)}
-          detail={`${number(stats.matched)} transactions linked to donors`}
-          href="/review"
-          icon="✓"
-        />
+  return (
+    <div className="space-y-8 pb-10">
+      <section className="rise overflow-hidden rounded-[2rem] border-2 border-ink bg-sky shadow-pop">
+        <div className="flex flex-wrap items-end justify-between gap-4 px-6 pb-4 pt-8 md:px-10">
+          <div>
+            <h1 className="text-4xl font-extrabold leading-none md:text-6xl">Namaste, {firstName}</h1>
+            <p className="mt-3 text-base">Here is how giving is crossing the bridge today.</p>
+          </div>
+          <Link href="/reports" className="btn-primary">Generate report</Link>
+        </div>
+        <BridgeScene className="h-52 w-full md:h-64" />
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Task href="/review" count={ready} title="Ready to approve" text="High-confidence donor matches" seed={8} holding="heart" color="!bg-teal-wash" />
+        <Task href="/review?tab=decide" count={needsDecision} title="Need your decision" text="Uncertain or conflicting matches" seed={27} holding="lens" color="!bg-amber-wash" />
+        <Task href="/donors" count={stats.acknowledgements_pending} title="Thank-yous pending" text="Approved gifts awaiting a note" seed={13} holding="mail" color="!bg-bridge-wash" />
       </div>
 
-      {/* Work to do */}
-      <Section
-        title="What needs your attention"
-        subtitle="Select an item to open the relevant workspace."
-      >
-        <div className="grid gap-3 md:grid-cols-3">
-          <Link
-            href="/review"
-            className="rounded-xl border border-[#d9e9e2] bg-[#f0f7f3] p-4 transition hover:border-[#147d75]"
-          >
-            <p className="text-3xl font-bold text-[#147d75]">
-              {number(ready)}
-            </p>
-            <p className="mt-1 text-sm font-semibold text-[#173d38]">
-              Ready to approve
-            </p>
-            <p className="mt-1 text-xs text-[#687873]">
-              High-confidence donor matches
-            </p>
-          </Link>
+      <div className="panel grid overflow-hidden sm:grid-cols-2 lg:grid-cols-4 lg:divide-x-2 lg:divide-ink">
+        <Stat label="Total donors" value={stats.donors} format={number} detail="Donor records in your database" href="/donors" color="" />
+        <Stat label="Total transactions" value={stats.transactions} format={number} detail="All recorded payment entries" href="/reports" color="" />
+        <Stat label="Recorded value" value={stats.total_amount} format={compactMoney} detail="All recorded transactions" href="/reports" color="" />
+        <Stat label="Matched donation value" value={stats.matched_amount} format={compactMoney} detail={`${number(stats.matched)} transactions linked to donors`} href="/review" color="bg-lilac" />
+      </div>
 
-          <Link
-            href="/review?tab=decide"
-            className="rounded-xl border border-[#f0e3cb] bg-[#fbf6eb] p-4 transition hover:border-[#d6a451]"
-          >
-            <p className="text-3xl font-bold text-[#a87529]">
-              {number(needsDecision)}
-            </p>
-            <p className="mt-1 text-sm font-semibold text-[#173d38]">
-              Need your decision
-            </p>
-            <p className="mt-1 text-xs text-[#687873]">
-              Review uncertain or conflicting matches
-            </p>
-          </Link>
-
-          <Link
-            href="/donors"
-            className="rounded-xl border border-[#e6e1f0] bg-[#f5f2fa] p-4 transition hover:border-[#8b83b8]"
-          >
-            <p className="text-3xl font-bold text-[#7569a5]">
-              {number(stats.acknowledgements_pending)}
-            </p>
-            <p className="mt-1 text-sm font-semibold text-[#173d38]">
-              Thank-you notes pending
-            </p>
-            <p className="mt-1 text-xs text-[#687873]">
-              Approved donations awaiting acknowledgement
-            </p>
-          </Link>
-        </div>
-      </Section>
-
+      <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
       {/* Donation trends */}
       <Section
         title="Donation activity"
@@ -351,8 +227,8 @@ export default function Overview() {
               onClick={() => setTrendMode("amount")}
               className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 trendMode === "amount"
-                  ? "bg-[#147d75] text-white"
-                  : "bg-[#f1f4f0] text-[#52645e] hover:bg-[#e4eee8]"
+                  ? "bg-bridge text-white"
+                  : "bg-paper text-mute hover:bg-bridge-wash"
               }`}
             >
               Amount
@@ -361,8 +237,8 @@ export default function Overview() {
               onClick={() => setTrendMode("gifts")}
               className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                 trendMode === "gifts"
-                  ? "bg-[#147d75] text-white"
-                  : "bg-[#f1f4f0] text-[#52645e] hover:bg-[#e4eee8]"
+                  ? "bg-bridge text-white"
+                  : "bg-paper text-mute hover:bg-bridge-wash"
               }`}
             >
               Gift count
@@ -372,7 +248,7 @@ export default function Overview() {
           <select
             value={range}
             onChange={(e) => setRange(e.target.value)}
-            className="rounded-lg border border-[#e1e6df] bg-white px-3 py-2 text-xs text-[#52645e] outline-none focus:border-[#147d75]"
+            className="rounded-lg border border-rule bg-white px-3 py-2 text-xs text-mute outline-none focus:border-bridge"
             aria-label="Donation trend date range"
           >
             <option value="7">Last 7 days</option>
@@ -383,278 +259,92 @@ export default function Overview() {
         </div>
 
         <div className="mb-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl bg-[#f3f7f3] p-3">
-            <p className="text-xs text-[#687873]">Gifts in selected period</p>
-            <p className="mt-1 text-xl font-bold text-[#173d38]">
+          <div className="rounded-xl bg-paper p-3">
+            <p className="text-xs text-mute">Gifts in selected period</p>
+            <p className="mt-1 text-xl font-bold text-ink">
               {number(totalGifts)}
             </p>
           </div>
-          <div className="rounded-xl bg-[#f3f7f3] p-3">
-            <p className="text-xs text-[#687873]">Recorded value in period</p>
-            <p className="mt-1 text-xl font-bold text-[#173d38]">
+          <div className="rounded-xl bg-paper p-3">
+            <p className="text-xs text-mute">Recorded value in period</p>
+            <p className="mt-1 text-xl font-bold text-ink">
               {compactMoney(totalTrendAmount)}
             </p>
           </div>
         </div>
 
-        <div className="h-72 w-full">
-          {filteredTrends.length ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={filteredTrends}
-                margin={{ top: 10, right: 12, left: 8, bottom: 4 }}
-              >
-                <defs>
-                  <linearGradient id="donationFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={TEAL} stopOpacity={0.28} />
-                    <stop offset="95%" stopColor={TEAL} stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="#edf0eb" strokeDasharray="4 4" />
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={dateLabel}
-                  tick={{ fontSize: 10, fill: "#87938d" }}
-                  axisLine={false}
-                  tickLine={false}
-                  minTickGap={28}
-                />
-                <YAxis
-                  tickFormatter={
-                    trendMode === "amount"
-                      ? compactMoney
-                      : (v) => number(v)
-                  }
-                  tick={{ fontSize: 10, fill: "#87938d" }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={62}
-                />
-                <Tooltip
-                  labelFormatter={(label) => dateLabel(String(label))}
-                  formatter={(value) =>
-                    trendMode === "amount"
-                      ? [money(Number(value)), "Recorded amount"]
-                      : [number(Number(value)), "Gifts"]
-                  }
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: "1px solid #e8e4d9",
-                    fontSize: 12,
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={trendMode}
-                  stroke={TEAL}
-                  strokeWidth={2.5}
-                  fill="url(#donationFill)"
-                  activeDot={{ r: 5, strokeWidth: 0 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex h-full items-center justify-center text-sm text-[#87938d]">
-              No donation activity is available for this period.
-            </div>
-          )}
-        </div>
+        {filteredTrends.length ? (
+          <Trend
+            title="Donation activity over time"
+            data={filteredTrends.map((t) => ({ label: dateLabel(t.date), value: t[trendMode] }))}
+            format={trendMode === "amount" ? (v) => compactMoney(v) : (v) => number(Math.round(v))}
+          />
+        ) : (
+          <p className="py-16 text-center text-sm text-mute">No donation activity is available for this period.</p>
+        )}
       </Section>
 
-      {/* Payment channel and matching */}
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Section
-          title="Payment channels"
-          subtitle="Distribution of recorded transactions by payment method."
-        >
-          <div className="grid items-center gap-3 sm:grid-cols-2">
-            <div className="h-56 min-w-0">
-              {stats.payment_channels.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={stats.payment_channels}
-                      dataKey="amount"
-                      nameKey="channel"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={53}
-                      outerRadius={82}
-                      paddingAngle={3}
-                    >
-                      {stats.payment_channels.map((item, index) => (
-                        <Cell
-                          key={item.channel}
-                          fill={COLORS[index % COLORS.length]}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(value) => money(Number(value))}
-                      contentStyle={{
-                        borderRadius: 12,
-                        border: "1px solid #e8e4d9",
-                        fontSize: 12,
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex h-full items-center justify-center text-xs text-[#87938d]">
-                  No payment channel data.
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              {stats.payment_channels.map((item, index) => (
-                <div key={item.channel} className="flex items-start gap-2">
-                  <span
-                    className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex justify-between gap-2 text-xs">
-                      <span className="truncate font-semibold text-[#52645e]">
-                        {item.channel}
-                      </span>
-                      <span className="font-semibold text-[#173d38]">
-                        {money(item.amount)}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-[#87938d]">
-                      {number(item.gifts)} transactions
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </Section>
-
-        <Section
-          title="Donor matching"
-          subtitle="Transaction records linked to donor profiles."
-        >
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={matchingData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={58}
-                  outerRadius={88}
-                  paddingAngle={3}
-                >
-                  <Cell fill="#147d75" />
-                  <Cell fill="#e8e9e3" />
-                </Pie>
-                <Tooltip
-                  formatter={(value) => number(Number(value))}
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: "1px solid #e8e4d9",
-                    fontSize: 12,
-                  }}
-                />
-                <Legend
-                  verticalAlign="bottom"
-                  iconType="circle"
-                  wrapperStyle={{ fontSize: 11 }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="mt-2 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-[#edf6f1] p-3">
-              <p className="text-xs text-[#687873]">Linked</p>
-              <p className="mt-1 text-xl font-bold text-[#147d75]">
-                {number(stats.matched)}
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#f3f3ef] p-3">
-              <p className="text-xs text-[#687873]">Not yet linked</p>
-              <p className="mt-1 text-xl font-bold text-[#687873]">
-                {number(stats.unmatched)}
-              </p>
-            </div>
-          </div>
-        </Section>
+      <Section title="Donor matching" subtitle="Payments linked to donor profiles.">
+        <Donut
+          title="Linked and unlinked payments"
+          centre={`${Math.round((stats.matched / Math.max(1, stats.matched + stats.unmatched)) * 100)}%`}
+          caption="linked"
+          data={[{ label: "Linked", value: stats.matched, color: "#08716c" }, { label: "Not yet linked", value: Math.max(0, stats.unmatched), color: "#e7defd" }]}
+        />
+        <dl className="mt-5 space-y-2 text-sm">
+          <div className="flex justify-between rounded bg-teal-wash px-3 py-2"><dt>Linked</dt><dd className="font-bold">{number(stats.matched)}</dd></div>
+          <div className="flex justify-between rounded bg-lilac px-3 py-2"><dt>Not yet linked</dt><dd className="font-bold">{number(stats.unmatched)}</dd></div>
+        </dl>
+      </Section>
       </div>
 
-      {/* Campaign performance */}
-      <Section
-        title="Campaign performance"
-        subtitle="Donations already linked to donors, grouped by campaign."
-      >
-        {stats.campaigns.length ? (
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={stats.campaigns}
-                layout="vertical"
-                margin={{ top: 4, right: 24, left: 12, bottom: 4 }}
-              >
-                <CartesianGrid stroke="#edf0eb" strokeDasharray="4 4" horizontal={false} />
-                <XAxis
-                  type="number"
-                  tickFormatter={compactMoney}
-                  tick={{ fontSize: 10, fill: "#87938d" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="campaign"
-                  width={115}
-                  tick={{ fontSize: 11, fill: "#52645e" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(value) => money(Number(value))}
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: "1px solid #e8e4d9",
-                    fontSize: 12,
-                  }}
-                />
-                <Bar
-                  dataKey="amount"
-                  name="Linked donation value"
-                  fill={TEAL}
-                  radius={[0, 6, 6, 0]}
-                  barSize={22}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="py-8 text-center text-sm text-[#87938d]">
-            No linked campaign donations yet.
-          </p>
-        )}
-
-        <div className="mt-3 space-y-2 border-t border-[#edf0eb] pt-4">
-          {stats.campaigns.map((campaign) => (
-            <div
-              key={campaign.campaign}
-              className="flex items-center justify-between gap-3 text-xs"
-            >
-              <span className="truncate font-medium text-[#52645e]">
-                {campaign.campaign}
-              </span>
-              <span className="shrink-0 text-[#87938d]">
-                {number(campaign.gifts)} gifts · {money(campaign.amount)}
-              </span>
+      <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
+        <Section title="Payment channels" subtitle="How recorded payments arrived.">
+          {stats.payment_channels.length ? (
+            <div className="grid items-center gap-5 sm:grid-cols-2">
+              <Donut
+                title="Payment channels"
+                centre={number(stats.transactions)}
+                caption="payments"
+                data={stats.payment_channels.map((c, i) => ({ label: c.channel, value: c.amount, color: COLORS[i % COLORS.length] }))}
+              />
+              <ul className="space-y-3">
+                {stats.payment_channels.map((item, index) => (
+                  <li key={item.channel} className="flex items-start gap-2 text-sm">
+                    <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-2 border-ink" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex justify-between gap-2 font-bold"><span className="truncate capitalize">{item.channel}</span><span>{money(item.amount)}</span></span>
+                      <span className="text-xs text-mute">{number(item.gifts)} transactions</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
-          ))}
-        </div>
-      </Section>
+          ) : (
+            <p className="py-10 text-center text-sm text-mute">No payment channel data.</p>
+          )}
+        </Section>
+
+        <Section title="Campaigns" subtitle="Donations already linked to donors.">
+          {stats.campaigns.length ? (
+            <ul className="space-y-4">
+              {stats.campaigns.map((campaign, i) => (
+                <li key={campaign.campaign}>
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="truncate font-bold">{campaign.campaign}</span>
+                    <span className="shrink-0 text-mute">{number(campaign.gifts)} gifts, {money(campaign.amount)}</span>
+                  </div>
+                  <div className="mt-1.5 h-4 overflow-hidden rounded-full border-2 border-ink bg-paper">
+                    <div className="grow-x h-full" style={{ width: `${(campaign.amount / Math.max(1, ...stats.campaigns.map((c) => c.amount))) * 100}%`, background: COLORS[i % COLORS.length] }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-10 text-center text-sm text-mute">No linked campaign donations yet.</p>
+          )}
+        </Section>
+      </div>
 
       {/* Decisions and donor growth */}
       <div className="grid gap-5 xl:grid-cols-2">
@@ -663,30 +353,30 @@ export default function Overview() {
           subtitle="Recorded outcomes of donor-match decisions."
         >
           <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl bg-[#edf6f1] p-3">
-              <p className="text-2xl font-bold text-[#147d75]">
+            <div className="rounded-xl bg-bridge-wash p-3">
+              <p className="text-2xl font-bold text-bridge">
                 {number(approved)}
               </p>
-              <p className="mt-1 text-xs text-[#687873]">Approved</p>
+              <p className="mt-1 text-xs text-mute">Approved</p>
             </div>
-            <div className="rounded-xl bg-[#fbefed] p-3">
-              <p className="text-2xl font-bold text-[#b45e50]">
+            <div className="rounded-xl bg-signal-wash p-3">
+              <p className="text-2xl font-bold text-signal">
                 {number(rejected)}
               </p>
-              <p className="mt-1 text-xs text-[#687873]">Rejected</p>
+              <p className="mt-1 text-xs text-mute">Rejected</p>
             </div>
-            <div className="rounded-xl bg-[#fbf6eb] p-3">
-              <p className="text-2xl font-bold text-[#a87529]">
+            <div className="rounded-xl bg-amber-wash p-3">
+              <p className="text-2xl font-bold text-amber">
                 {number(unresolved)}
               </p>
-              <p className="mt-1 text-xs text-[#687873]">Set aside</p>
+              <p className="mt-1 text-xs text-mute">Set aside</p>
             </div>
           </div>
           <Link
             href="/review"
-            className="mt-5 inline-flex text-xs font-semibold text-[#147d75] hover:underline"
+            className="mt-5 inline-flex text-xs font-semibold text-bridge hover:underline"
           >
-            Open matching workspace →
+            Open payment matching
           </Link>
         </Section>
 
@@ -695,41 +385,17 @@ export default function Overview() {
           subtitle="Donor records grouped by the month they were created."
         >
           {stats.donor_growth.length > 1 ? (
-            <div className="h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats.donor_growth}>
-                  <CartesianGrid stroke="#edf0eb" strokeDasharray="4 4" />
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fontSize: 10, fill: "#87938d" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: "#87938d" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip />
-                  <Bar
-                    dataKey="donors"
-                    name="Donors"
-                    fill={TEAL}
-                    radius={[5, 5, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <Trend title="Donor growth" data={stats.donor_growth.map((d) => ({ label: d.month, value: d.donors }))} format={(v) => number(Math.round(v))} />
           ) : (
-            <div className="flex min-h-40 flex-col items-center justify-center rounded-xl bg-[#f3f7f3] p-5 text-center">
-              <p className="text-3xl font-bold text-[#147d75]">
+            <div className="flex min-h-40 flex-col items-center justify-center rounded-xl bg-paper p-5 text-center">
+              <p className="text-3xl font-bold text-bridge">
                 {number(stats.donor_growth[0]?.donors ?? stats.donors)}
               </p>
-              <p className="mt-2 text-sm font-semibold text-[#173d38]">
+              <p className="mt-2 text-sm font-semibold text-ink">
                 Donor records in{" "}
                 {stats.donor_growth[0]?.month ?? "the available period"}
               </p>
-              <p className="mt-1 max-w-xs text-xs text-[#87938d]">
+              <p className="mt-1 max-w-xs text-xs text-mute">
                 More monthly history is needed to display a meaningful growth chart.
               </p>
             </div>
@@ -743,21 +409,21 @@ export default function Overview() {
         subtitle="Latest recorded actions in DaanSetu."
       >
         {stats.recent_activity.length ? (
-          <div className="divide-y divide-[#edf0eb]">
+          <div className="divide-y divide-rule">
             {stats.recent_activity.map((item) => (
               <div
                 key={item.id}
                 className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#173d38]">
+                  <p className="text-sm font-semibold capitalize text-ink">
                     {item.action.replaceAll("_", " ")}
                   </p>
-                  <p className="mt-1 text-xs text-[#87938d]">
+                  <p className="mt-1 text-xs text-mute">
                     {item.actor} · {item.entity} {item.entity_id}
                   </p>
                 </div>
-                <time className="shrink-0 text-xs text-[#87938d]">
+                <time className="shrink-0 text-xs text-mute">
                   {new Date(item.timestamp).toLocaleString("en-IN", {
                     day: "numeric",
                     month: "short",
@@ -770,13 +436,13 @@ export default function Overview() {
             ))}
           </div>
         ) : (
-          <p className="py-6 text-center text-sm text-[#87938d]">
+          <p className="py-6 text-center text-sm text-mute">
             No recent activity is available.
           </p>
         )}
       </Section>
 
-      <p className="text-center text-[11px] text-[#87938d]">
+      <p className="text-center text-[11px] text-mute">
         Financial figures show recorded transaction values. Only matched
         donation values are linked to donor profiles.
       </p>

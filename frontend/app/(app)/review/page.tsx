@@ -4,7 +4,9 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { EvidenceList } from "@/components/Evidence";
+import { Avatar, Person } from "@/components/art";
 import { api, pct, rupees } from "@/lib/api";
+import { PageHeader } from "@/components/ui";
 
 type Alternative = {
   donor_id: string;
@@ -158,48 +160,18 @@ function Queue() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <p className="text-sm font-semibold uppercase tracking-widest text-mute">
-          Donor management
-        </p>
-        <h1 className="mt-1 text-3xl font-bold">Review matches</h1>
-        <p className="mt-2 max-w-2xl text-mute">
-          Review payment-to-donor suggestions. A payment is linked to a
-          donor only after an authorised staff member approves it.
-        </p>
-      </header>
+      <PageHeader title="Payment matching" tone="mint" seeds={[8, 27]} holding="lens">
+        Review payment-to-donor suggestions. A payment is linked to a
+        donor only after an authorised staff member approves it.
+      </PageHeader>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="panel p-4">
-          <p className="text-sm text-mute">Queue</p>
-          <p className="mt-1 text-2xl font-bold">
-            {page ? page.total.toLocaleString("en-IN") : "—"}
-          </p>
-          <p className="text-xs text-mute">
-            {tab === "ready"
-              ? "High-confidence suggestions"
-              : "Suggestions requiring a decision"}
-          </p>
-        </div>
-
-        <div className="panel p-4">
-          <p className="text-sm text-mute">Current view</p>
-          <p className="mt-1 text-2xl font-bold">
-            {tab === "ready" ? "Ready to approve" : "Needs review"}
-          </p>
-          <p className="text-xs text-mute">
-            Showing up to 50 suggestions per page.
-          </p>
-        </div>
-      </div>
-
-      <div role="tablist" className="flex gap-1 border-b border-rule">
+      <div role="tablist" className="grid gap-4 sm:grid-cols-2">
         {(
           [
-            ["ready", "Ready to approve"],
-            ["decide", "Needs your decision"],
+            ["ready", "Ready to approve", "Strong matches you can approve in bulk", "bg-teal-wash"],
+            ["decide", "Needs your decision", "Uncertain matches to check one by one", "bg-amber-wash"],
           ] as const
-        ).map(([k, label]) => (
+        ).map(([k, label, hint, color]) => (
           <button
             key={k}
             role="tab"
@@ -208,14 +180,17 @@ function Queue() {
               setMsg("");
               setTab(k);
             }}
-            className={`-mb-px border-b-2 px-4 py-3 text-sm font-semibold ${
-              tab === k
-                ? "border-bridge text-ink"
-                : "border-transparent text-mute hover:text-ink"
+            className={`flex items-center justify-between gap-3 rounded-3xl border-2 border-ink px-6 py-4 text-left transition-transform ${
+              tab === k ? `${color} shadow-lift` : "bg-white hover:-translate-y-0.5"
             }`}
           >
-            {label}
-            {tab === k && page ? ` (${page.total})` : ""}
+            <span>
+              <span className="block font-display text-2xl font-extrabold">{label}</span>
+              <span className="text-sm text-mute">{hint}</span>
+            </span>
+            <span className="font-display text-4xl font-extrabold">
+              {tab === k && page ? page.total.toLocaleString("en-IN") : ""}
+            </span>
           </button>
         ))}
       </div>
@@ -223,7 +198,7 @@ function Queue() {
       {msg && (
         <p
           role="status"
-          className="rounded-lg border border-rule bg-bridge-wash px-4 py-3 text-sm"
+          className="rise rounded-full border-2 border-ink bg-bridge-wash px-5 py-3 text-sm font-bold"
         >
           {msg}
         </p>
@@ -259,6 +234,7 @@ function Queue() {
         <p className="py-8 text-mute">Loading matches...</p>
       ) : page.items.length === 0 ? (
         <div className="panel px-5 py-10 text-center">
+          <Person seed={8} holding="heart" waving className="bob mx-auto mb-3 h-40" />
           <p className="text-lg font-semibold">
             {tab === "ready"
               ? "No high-confidence matches waiting"
@@ -271,151 +247,75 @@ function Queue() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-5">
+        <ul className="space-y-10">
           {page.items.map((i) => (
-            <li key={i.id} className="panel overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-5 py-3">
-                <div>
-                  <p className="text-xs uppercase tracking-wider text-mute">
-                    Payment reference
-                  </p>
-                  <p className="font-semibold">{i.txn.id}</p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-bridge-wash px-3 py-1 text-sm font-semibold">
-                    {pct(i.score)} confidence
-                  </span>
-
-                  <span className="rounded-full border border-rule px-3 py-1 text-xs font-semibold">
-                    {i.ambiguous ? "Ambiguous" : i.band.toUpperCase()}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid gap-px bg-rule md:grid-cols-[1fr_16rem_1fr]">
-                <div className="bg-white p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-mute">
-                    Payment details
-                  </p>
-
-                  <p className="mt-2 text-xl font-bold">
-                    {i.txn.payer_name || "Unknown payer"}
-                  </p>
-
-                  <p className="mt-2 text-2xl font-bold">
-                    {rupees(i.txn.amount)}
-                  </p>
-
-                  <p className="mt-1 text-sm text-mute">
-                    {i.txn.date || "Date unavailable"}
-                  </p>
-
-                  <div className="mt-4 space-y-2 text-sm break-all">
-                    <p>
-                      <span className="text-mute">Email: </span>
-                      {i.txn.payer_email || "Not provided"}
-                    </p>
-                    <p>
-                      <span className="text-mute">Phone: </span>
-                      {i.txn.payer_phone || "Not provided"}
-                    </p>
-                    <p>
-                      <span className="text-mute">Channel: </span>
-                      {i.txn.channel || "Unknown"}
-                    </p>
-                    {i.txn.campaign && (
-                      <p>
-                        <span className="text-mute">Campaign: </span>
-                        {i.txn.campaign}
-                      </p>
-                    )}
-                    {i.txn.reference && (
-                      <p>
-                        <span className="text-mute">Reference: </span>
-                        {i.txn.reference}
-                      </p>
-                    )}
-                  </div>
-
+            <li key={i.id} className="panel rise overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-lilac px-6 py-3">
+                <p className="font-display text-lg font-extrabold">{i.txn.id}</p>
+                <div className="flex flex-wrap items-center gap-3">
                   {tab === "ready" && (
-                    <label className="mt-5 flex cursor-pointer items-center gap-2 text-sm font-medium">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4"
-                        checked={picked.has(i.id)}
-                        onChange={() => toggle(i.id)}
-                      />
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-bold">
+                      <input type="checkbox" className="h-5 w-5" checked={picked.has(i.id)} onChange={() => toggle(i.id)} />
                       Select for bulk approval
                     </label>
                   )}
+                  <span className="badge bg-white">{i.ambiguous ? "Ambiguous" : i.band}</span>
+                </div>
+              </div>
+
+              <div className="grid items-stretch gap-4 p-5 lg:grid-cols-[1fr_20rem_1fr]">
+                <div className="rounded-3xl border-2 border-dashed border-ink bg-amber-wash p-5">
+                  <p className="text-sm font-bold text-mute">Money received from</p>
+                  <p className="mt-1 text-xl font-bold">{i.txn.payer_name || "Unknown payer"}</p>
+                  <p className="font-display text-4xl font-extrabold">{rupees(i.txn.amount)}</p>
+                  <p className="text-sm text-mute">{i.txn.date || "Date unavailable"}</p>
+                  <div className="mt-4 space-y-1.5 break-all text-sm">
+                    <p><span className="text-mute">Email: </span>{i.txn.payer_email || "Not provided"}</p>
+                    <p><span className="text-mute">Phone: </span>{i.txn.payer_phone || "Not provided"}</p>
+                    <p><span className="text-mute">Channel: </span>{i.txn.channel || "Unknown"}</p>
+                    {i.txn.campaign && <p><span className="text-mute">Campaign: </span>{i.txn.campaign}</p>}
+                    {i.txn.reference && <p><span className="text-mute">Reference: </span>{i.txn.reference}</p>}
+                  </div>
                 </div>
 
-                <div className="bg-paper p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-mute">
-                    Matching evidence
-                  </p>
-
-                  <p className="mt-3 text-3xl font-bold">
-                    {pct(i.score)}
-                  </p>
-
-                  <p className="mt-1 text-xs text-mute">
-                    {i.tier === "exact"
-                      ? "Exact identifier match"
-                      : "Name similarity match"}
-                  </p>
-
+                <div className="flex flex-col">
+                  <svg viewBox="0 0 320 130" className="w-full" role="img" aria-label={`${pct(i.score)} confidence`}>
+                    <path d="M14 116C50 8 270 8 306 116" fill="none" stroke="#ddd4f4" strokeWidth="14" strokeLinecap="round" />
+                    <path className="draw" d="M14 116C50 8 270 8 306 116" pathLength="1" fill="none" stroke={i.score >= 0.85 ? "#08716c" : "#ffb21a"} strokeWidth="14" strokeLinecap="round"
+                      style={{ strokeDasharray: `${i.score} 1` }} />
+                    <path d="M4 118H316" stroke="#241a52" strokeWidth="4" strokeLinecap="round" />
+                    <text x="160" y="92" textAnchor="middle" fontSize="38" fontWeight="800" fill="#241a52" className="font-display">{pct(i.score)}</text>
+                    <text x="160" y="110" textAnchor="middle" fontSize="12" fill="#625a86">{i.tier === "exact" ? "Exact identifier match" : "Name similarity match"}</text>
+                  </svg>
                   <div className="mt-4">
-                    <EvidenceList
-                      f={i.features}
-                      paid={{
-                        email: i.txn.payer_email,
-                        phone: i.txn.payer_phone,
-                      }}
-                    />
+                    <EvidenceList f={i.features} paid={{ email: i.txn.payer_email, phone: i.txn.payer_phone }} />
                   </div>
-
                   {i.ambiguous && (
-                    <p className="mt-3 rounded-lg border border-rule p-3 text-xs">
-                      Another donor has a similar score. Please compare
-                      the alternatives before approving.
+                    <p className="mt-3 rounded-2xl border-2 border-amber bg-amber-wash p-3 text-xs">
+                      Another donor has a similar score. Please compare the alternatives before approving.
                     </p>
                   )}
                 </div>
 
-                <div className="bg-white p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-mute">
-                    Suggested donor
-                  </p>
-
-                  <p className="mt-2 text-xl font-bold">
-                    {i.donor.name}
-                  </p>
-
-                  <p className="mt-1 text-sm text-mute">
-                    Donor ID: {i.donor.id}
-                  </p>
-
-                  <div className="mt-4 space-y-2 text-sm break-all">
-                    <p>
-                      <span className="text-mute">Email: </span>
-                      {i.donor.email || "Not recorded"}
-                    </p>
-                    <p>
-                      <span className="text-mute">Phone: </span>
-                      {i.donor.phone || "Not recorded"}
-                    </p>
-                    <p>
-                      <span className="text-mute">City: </span>
-                      {i.donor.city || "Not recorded"}
-                    </p>
+                <div className="rounded-3xl border-2 border-ink bg-teal-wash p-5">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={i.donor.name} className="h-16 w-16" />
+                    <div>
+                      <p className="text-sm font-bold text-mute">Suggested donor</p>
+                      <p className="text-xl font-bold">{i.donor.name}</p>
+                      <p className="text-xs text-mute">Donor ID: {i.donor.id}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 space-y-1.5 break-all text-sm">
+                    <p><span className="text-mute">Email: </span>{i.donor.email || "Not recorded"}</p>
+                    <p><span className="text-mute">Phone: </span>{i.donor.phone || "Not recorded"}</p>
+                    <p><span className="text-mute">City: </span>{i.donor.city || "Not recorded"}</p>
                   </div>
                 </div>
               </div>
 
-              <div className="border-t border-rule px-5 py-4">
-                <p className="text-xs font-semibold uppercase tracking-wider text-mute">
+              <div className="border-t-2 border-ink px-6 py-5">
+                <p className="text-sm font-bold text-mute">
                   Why this donor was suggested
                 </p>
 
