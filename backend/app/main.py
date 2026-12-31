@@ -5,11 +5,12 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Load backend/.env explicitly before importing application modules.
+# Load backend/.env before importing application modules.
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BACKEND_DIR / ".env"
 
-load_dotenv(dotenv_path=ENV_FILE, override=True)
+# Cloud environment variables take priority over local .env values.
+load_dotenv(dotenv_path=ENV_FILE, override=False)
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,6 +60,7 @@ app.include_router(auth_router)
 app.include_router(main_router)
 app.include_router(email_router)
 app.include_router(reports_router)
+
 
 @app.get("/health")
 def health():

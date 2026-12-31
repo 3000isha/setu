@@ -11,3 +11,4 @@ pyjwt>=2.8
 scikit-learn>=1.4
 httpx>=0.27
 reportlab>=4.0
+python-dotenv>=1.0
