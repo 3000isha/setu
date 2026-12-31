@@ -1,8 +1,7 @@
 
 import os
-import smtplib
+import httpx
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from email.utils import parseaddr
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -65,39 +64,67 @@ def draft_dict(draft):
     }
 
 
+# Send email through Resend HTTPS API.
+# Function name retained for compatibility with existing routes.
 def send_gmail(recipient, subject, body):
-    smtp_user = os.getenv("SMTP_USER", "").strip()
-    smtp_password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "")
-    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
-    smtp_port = int(os.getenv("SMTP_PORT", "465"))
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
 
-    if not smtp_user or not smtp_password:
+    if not api_key:
         raise RuntimeError(
-            "Gmail is not configured. Set SMTP_USER and SMTP_APP_PASSWORD."
+            "RESEND_API_KEY is not configured in the backend environment."
         )
 
-    message = EmailMessage()
-    message["From"] = smtp_user
-    message["To"] = recipient
-    message["Subject"] = subject
-    message.set_content(body)
+    sender = os.getenv(
+        "RESEND_FROM_EMAIL",
+        "onboarding@resend.dev",
+    ).strip()
 
-    if smtp_port == 465:
-        with smtplib.SMTP_SSL(
-            smtp_host, smtp_port, timeout=30
-        ) as server:
-            server.login(smtp_user, smtp_password)
-            server.send_message(message)
-    else:
-        with smtplib.SMTP(
-            smtp_host, smtp_port, timeout=30
-        ) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(smtp_user, smtp_password)
-            server.send_message(message)
+    if not sender:
+        raise RuntimeError("RESEND_FROM_EMAIL is empty.")
 
+    try:
+        response = httpx.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": f"DaanSetu <{sender}>",
+                "to": [recipient],
+                "subject": subject,
+                "text": body,
+            },
+            timeout=30.0,
+        )
+
+        if response.status_code not in (200, 201, 202):
+            raise RuntimeError(
+                f"Resend API error ({response.status_code}): "
+                f"{response.text[:1500]}"
+            )
+
+        result = response.json()
+
+        if not result.get("id"):
+            raise RuntimeError(
+                f"Resend did not return an email ID: {result}"
+            )
+
+        return result["id"]
+
+    except httpx.TimeoutException:
+        raise RuntimeError("Resend email request timed out.")
+
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            f"Could not connect to Resend: {exc}"
+        )
+
+
+# ============================================================
+# DONOR THANK-YOU EMAILS
+# ============================================================
 
 # 1. Generate an email using verified transaction details.
 @router.post("/generate")
